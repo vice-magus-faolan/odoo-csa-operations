@@ -6,7 +6,9 @@ The project models CSA-specific concepts—seasons, share plans, memberships, di
 
 ## Status
 
-Cycle 1 provides a reproducible Odoo 19 + PostgreSQL development environment and installable skeletons for exactly `csa_core`, `csa_sale`, `csa_distribution`, `csa_allocation`, and `csa_stock`. It deliberately contains no CSA domain behavior yet.
+Cycle 1 now contains a verified Odoo 19 architecture spike for exactly `csa_core`, `csa_sale`, `csa_distribution`, `csa_allocation`, and `csa_stock`. It proves the bounded path from confirmed CSA sale line through membership, entitlement, approved allocation, native stock fulfillment, lot-bearing move lines, and drop-site batches. It deliberately does not implement portal workflows, payment customization, Dispatch Management, MRP, route optimization, SNAP, assistance, or custom mobile applications.
+
+See [`docs/architecture/cycle-1-final-evidence.md`](docs/architecture/cycle-1-final-evidence.md) for the ten Cycle 1 deliverables, observed zero-total checkout behavior, three-site batch evidence, limits, and next-cycle recommendation.
 
 ## Design rules
 
