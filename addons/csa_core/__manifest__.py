@@ -1,1 +1,1 @@
-{'name': 'CSA Core', 'summary': 'Stable CSA domain boundary.', 'version': '19.0.1.0.0', 'category': 'Services', 'license': 'LGPL-3', 'author': 'CSA Operations', 'depends': ['base'], 'data': ['security/ir.model.access.csv'], 'application': False, 'installable': True}
+{'name': 'CSA Core', 'summary': 'Stable CSA domain boundary.', 'version': '19.0.1.0.0', 'category': 'Services', 'license': 'LGPL-3', 'author': 'CSA Operations', 'depends': ['base'], 'data': ['security/csa_security.xml', 'security/ir.model.access.csv'], 'application': False, 'installable': True}

@@ -1,0 +1,14 @@
+<odoo>
+    <record id="rule_csa_distribution_company" model="ir.rule">
+        <field name="name">CSA distribution company isolation</field>
+        <field name="model_id" ref="model_csa_distribution"/>
+        <field name="groups" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+        <field name="domain_force">[("company_id", "in", company_ids)]</field>
+    </record>
+    <record id="rule_csa_entitlement_company" model="ir.rule">
+        <field name="name">CSA entitlement company isolation</field>
+        <field name="model_id" ref="model_csa_entitlement"/>
+        <field name="groups" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+        <field name="domain_force">[("company_id", "in", company_ids)]</field>
+    </record>
+</odoo>

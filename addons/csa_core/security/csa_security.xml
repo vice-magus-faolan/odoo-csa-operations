@@ -1,0 +1,44 @@
+<odoo>
+    <record id="module_category_csa" model="ir.module.category">
+        <field name="name">CSA Operations</field>
+        <field name="sequence">30</field>
+    </record>
+    <record id="privilege_csa_operations" model="res.groups.privilege">
+        <field name="name">CSA Operations</field>
+        <field name="category_id" ref="csa_core.module_category_csa"/>
+    </record>
+    <record id="group_csa_user" model="res.groups">
+        <field name="name">CSA User</field>
+        <field name="privilege_id" ref="csa_core.privilege_csa_operations"/>
+        <field name="implied_ids" eval="[(4, ref('base.group_user'))]"/>
+    </record>
+    <record id="group_csa_manager" model="res.groups">
+        <field name="name">CSA Manager</field>
+        <field name="privilege_id" ref="csa_core.privilege_csa_operations"/>
+        <field name="implied_ids" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+    </record>
+    <record id="rule_csa_season_company" model="ir.rule">
+        <field name="name">CSA season company isolation</field>
+        <field name="model_id" ref="model_csa_season"/>
+        <field name="groups" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+        <field name="domain_force">[("company_id", "in", company_ids)]</field>
+    </record>
+    <record id="rule_csa_share_plan_company" model="ir.rule">
+        <field name="name">CSA share plan company isolation</field>
+        <field name="model_id" ref="model_csa_share_plan"/>
+        <field name="groups" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+        <field name="domain_force">[("company_id", "in", company_ids)]</field>
+    </record>
+    <record id="rule_csa_membership_company" model="ir.rule">
+        <field name="name">CSA membership company isolation</field>
+        <field name="model_id" ref="model_csa_membership"/>
+        <field name="groups" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+        <field name="domain_force">[("company_id", "in", company_ids)]</field>
+    </record>
+    <record id="rule_csa_drop_site_company" model="ir.rule">
+        <field name="name">CSA drop site company isolation</field>
+        <field name="model_id" ref="model_csa_drop_site"/>
+        <field name="groups" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+        <field name="domain_force">[("company_id", "in", company_ids)]</field>
+    </record>
+</odoo>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the deliberately minimal Cycle 1 CSA add-on skeletons."""
+"""Validate the five approved Cycle 1 CSA add-on boundaries."""
 
 import ast
 from pathlib import Path
@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ADDONS = ROOT / "addons"
 EXPECTED_DEPENDENCIES = {
     "csa_core": ["base"],
-    "csa_sale": ["csa_core", "sale"],
+    "csa_sale": ["csa_distribution", "sale"],
     "csa_distribution": ["csa_core"],
     "csa_allocation": ["csa_core", "csa_distribution"],
     "csa_stock": ["csa_core", "csa_distribution", "csa_allocation", "stock"],
@@ -21,7 +21,7 @@ REQUIRED_PATHS = (
 
 
 def main() -> int:
-    """Return nonzero unless exactly the approved add-on skeletons exist."""
+    """Return nonzero unless exactly the approved add-on boundaries exist."""
     failures: list[str] = []
     discovered = {path.name for path in ADDONS.iterdir() if path.is_dir()} if ADDONS.is_dir() else set()
     expected = set(EXPECTED_DEPENDENCIES)
@@ -40,16 +40,20 @@ def main() -> int:
         except (SyntaxError, ValueError) as error:
             failures.append(f"{module}: unreadable manifest: {error}")
             continue
-        if manifest.get("depends") != dependencies:
-            failures.append(f"{module}: expected dependencies {dependencies!r}; found {manifest.get('depends')!r}")
+        actual_dependencies = manifest.get("depends")
+        if actual_dependencies != dependencies:
+            failures.append(
+                f"{module}: expected dependencies {dependencies!r}; "
+                f"found {actual_dependencies!r}"
+            )
         if manifest.get("installable") is not True:
             failures.append(f"{module}: manifest must set installable to True")
         if manifest.get("author") != "CSA Operations":
             failures.append(f"{module}: manifest must declare the CSA Operations author")
     if failures:
-        print("CSA add-on skeleton check failed:", *failures, sep="\n- ")
+        print("CSA add-on boundary check failed:", *failures, sep="\n- ")
         return 1
-    print("CSA add-on skeleton check passed for five approved modules.")
+    print("CSA add-on boundary check passed for five approved modules.")
     return 0
 
 

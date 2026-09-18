@@ -1,1 +1,9 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_csa_season_user,csa.season user,model_csa_season,csa_core.group_csa_user,1,0,0,0
+access_csa_season_manager,csa.season manager,model_csa_season,csa_core.group_csa_manager,1,1,1,0
+access_csa_share_plan_user,csa.share.plan user,model_csa_share_plan,csa_core.group_csa_user,1,0,0,0
+access_csa_share_plan_manager,csa.share.plan manager,model_csa_share_plan,csa_core.group_csa_manager,1,1,1,0
+access_csa_membership_user,csa.membership user,model_csa_membership,csa_core.group_csa_user,1,0,0,0
+access_csa_membership_manager,csa.membership manager,model_csa_membership,csa_core.group_csa_manager,1,1,1,0
+access_csa_drop_site_user,csa.drop.site user,model_csa_drop_site,csa_core.group_csa_user,1,0,0,0
+access_csa_drop_site_manager,csa.drop.site manager,model_csa_drop_site,csa_core.group_csa_manager,1,1,1,0
