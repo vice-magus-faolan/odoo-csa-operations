@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests.common import TransactionCase
 from psycopg2 import IntegrityError
 
@@ -19,21 +20,36 @@ class TestCsaDistribution(TransactionCase):
         self.alternate_site = self.env["csa.drop.site"].create({
             "name": "Alternate Site", "company_id": self.company.id,
         })
+        self.second_alternate_site = self.env["csa.drop.site"].create({
+            "name": "Second Alternate Site", "company_id": self.company.id,
+        })
         self.plan = self.env["csa.share.plan"].create({
             "name": "Full Share", "season_id": self.season.id,
             "default_drop_site_id": self.default_site.id,
         })
         self.first_distribution = self.env["csa.distribution"].create({
             "season_id": self.season.id, "distribution_date": date.today(),
-            "state": "open",
         })
         self.second_distribution = self.env["csa.distribution"].create({
             "season_id": self.season.id,
-            "distribution_date": date.today() + timedelta(days=7), "state": "open",
+            "distribution_date": date.today() + timedelta(days=7),
         })
+        self.first_distribution.action_open()
+        self.second_distribution.action_open()
         self.membership = self.env["csa.membership"].create({
             "partner_id": self.partner.id, "share_plan_id": self.plan.id,
         })
+        manager_group = self.env.ref("csa_core.group_csa_manager")
+        internal_group = self.env.ref("base.group_user")
+        self.manager = self.env["res.users"].with_context(no_reset_password=True).create({
+            "name": "CSA Manager", "login": "distribution-manager",
+            "company_id": self.company.id,
+            "company_ids": [(6, 0, [self.company.id])],
+            "group_ids": [(6, 0, [internal_group.id, manager_group.id])],
+        })
+
+    def _as_manager(self, recordset):
+        return recordset.with_user(self.manager).with_context(allowed_company_ids=[self.company.id])
 
     def test_generation_is_idempotent_and_primary_identity_is_unique(self):
         self.membership._generate_entitlements()
@@ -55,12 +71,63 @@ class TestCsaDistribution(TransactionCase):
             ("membership_id", "=", self.membership.id),
             ("distribution_id", "=", self.first_distribution.id),
         ])
-        entitlement.action_set_drop_site_override(
+        self._as_manager(entitlement).action_set_drop_site_override(
             self.alternate_site, "Member travel exception"
         )
         self.assertEqual(entitlement.effective_drop_site_id, self.alternate_site)
         self.assertEqual(self.membership.drop_site_id, self.default_site)
         self.assertEqual(entitlement.drop_site_override_reason, "Member travel exception")
+
+    def test_manager_cannot_bypass_states_or_drop_site_override_audit(self):
+        self.membership._generate_entitlements()
+        entitlement = self.env["csa.entitlement"].search([
+            ("membership_id", "=", self.membership.id),
+            ("distribution_id", "=", self.first_distribution.id),
+        ])
+        with self.assertRaises(AccessError):
+            self._as_manager(self.first_distribution).write({"state": "completed"})
+        with self.assertRaises(AccessError):
+            self._as_manager(entitlement).write({"state": "delivered"})
+        with self.assertRaises(AccessError):
+            self._as_manager(entitlement).write({
+                "drop_site_override_id": self.alternate_site.id,
+                "drop_site_override_reason": "Forged generic write",
+            })
+        with self.assertRaises(AccessError):
+            self._as_manager(self.env["csa.entitlement"]).create({
+                "membership_id": self.membership.id,
+                "distribution_id": self.first_distribution.id,
+                "drop_site_id": self.default_site.id,
+                "drop_site_override_id": self.alternate_site.id,
+            })
+
+        manager_entitlement = self._as_manager(entitlement)
+        manager_entitlement.action_set_drop_site_override(
+            self.alternate_site, "Member travel exception"
+        )
+        manager_entitlement.action_set_drop_site_override(
+            self.second_alternate_site, "Venue closure"
+        )
+        self.assertEqual(entitlement.effective_drop_site_id, self.second_alternate_site)
+        audits = self.env["csa.drop.site.override.audit"].sudo().search([
+            ("entitlement_id", "=", entitlement.id),
+        ], order="id")
+        self.assertEqual(len(audits), 2)
+        self.assertEqual(audits[:1].reason, "Member travel exception")
+        self.assertEqual(audits[-1:].reason, "Venue closure")
+        self.assertEqual(audits[-1:].changed_by_id, self.manager)
+        self.assertTrue(audits[-1:].changed_at)
+        with self.assertRaises(AccessError):
+            self._as_manager(entitlement).write({"drop_site_override_id": False})
+        with self.assertRaises(AccessError):
+            self._as_manager(audits).write({"reason": "Tampered"})
+
+        self._as_manager(self.first_distribution).action_lock_members()
+        self.assertEqual(self.first_distribution.state, "member_locked")
+        with self.assertRaises(ValidationError):
+            manager_entitlement.action_set_drop_site_override(
+                self.default_site, "Too late"
+            )
 
     def test_membership_cancellation_preserves_delivered_history(self):
         self.membership._generate_entitlements()

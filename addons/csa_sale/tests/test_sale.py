@@ -18,8 +18,8 @@ class TestCsaSale(TransactionCase):
         })
         self.distribution = self.env["csa.distribution"].create({
             "season_id": self.season.id, "distribution_date": date.today(),
-            "state": "open",
         })
+        self.distribution.action_open()
         self.plan_one, self.product_one = self._make_plan_product("Vegetable")
         self.plan_two, self.product_two = self._make_plan_product("Fruit")
 

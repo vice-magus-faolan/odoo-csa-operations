@@ -3,3 +3,4 @@ access_csa_distribution_user,csa.distribution user,model_csa_distribution,csa_co
 access_csa_distribution_manager,csa.distribution manager,model_csa_distribution,csa_core.group_csa_manager,1,1,1,0
 access_csa_entitlement_user,csa.entitlement user,model_csa_entitlement,csa_core.group_csa_user,1,0,0,0
 access_csa_entitlement_manager,csa.entitlement manager,model_csa_entitlement,csa_core.group_csa_manager,1,1,1,0
+access_csa_drop_site_override_audit_manager,csa.drop.site.override.audit manager,model_csa_drop_site_override_audit,csa_core.group_csa_manager,1,0,0,0

@@ -1,5 +1,5 @@
 from odoo import api, fields, models, _
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 
 
 class CsaSeason(models.Model):
@@ -90,8 +90,25 @@ class CsaMembership(models.Model):
         ("cancelled", "Cancelled"),
         ("completed", "Completed"),
     ], required=True, default="active", index=True)
-    capacity_override = fields.Boolean(default=False)
-    capacity_override_reason = fields.Char()
+    capacity_override = fields.Boolean(default=False, readonly=True)
+    capacity_override_reason = fields.Char(readonly=True)
+    capacity_override_by_id = fields.Many2one("res.users", readonly=True, ondelete="restrict")
+    capacity_override_at = fields.Datetime(readonly=True)
+
+    _GENERIC_WRITE_PROTECTED_FIELDS = frozenset({
+        "state", "capacity_override", "capacity_override_reason",
+        "capacity_override_by_id", "capacity_override_at",
+    })
+
+    @api.model
+    def _reject_generic_write_protected_fields(self, values):
+        protected_fields = self._GENERIC_WRITE_PROTECTED_FIELDS.intersection(values)
+        if protected_fields:
+            raise AccessError(_("CSA membership lifecycle and capacity exception fields require an authorized action."))
+
+    def _require_manager_authority(self):
+        if not self.env.user.has_group("csa_core.group_csa_manager"):
+            raise AccessError(_("Only CSA managers can authorize capacity exceptions."))
 
     @api.model
     def _default_drop_site_id(self):
@@ -101,11 +118,40 @@ class CsaMembership(models.Model):
     @api.model_create_multi
     def create(self, values_list):
         for values in values_list:
+            self._reject_generic_write_protected_fields(values)
             if not values.get("drop_site_id") and values.get("share_plan_id"):
                 values["drop_site_id"] = self.env["csa.share.plan"].browse(
                     values["share_plan_id"]
                 ).default_drop_site_id.id
         return super().create(values_list)
+
+    def write(self, values):
+        self._reject_generic_write_protected_fields(values)
+        return super().write(values)
+
+    def _write_authorized(self, values):
+        return super().write(values)
+
+    @api.model
+    def action_create_capacity_override(self, values, reason):
+        self._require_manager_authority()
+        if not isinstance(values, dict):
+            raise ValidationError(_("Capacity exception details must be a mapping."))
+        self._reject_generic_write_protected_fields(values)
+        if not reason:
+            raise ValidationError(_("A capacity override requires a recorded reason."))
+        authorized_values = dict(values)
+        authorized_values.update({
+            "capacity_override": True,
+            "capacity_override_reason": reason,
+            "capacity_override_by_id": self.env.user.id,
+            "capacity_override_at": fields.Datetime.now(),
+        })
+        if not authorized_values.get("drop_site_id") and authorized_values.get("share_plan_id"):
+            authorized_values["drop_site_id"] = self.env["csa.share.plan"].browse(
+                authorized_values["share_plan_id"]
+            ).default_drop_site_id.id
+        return super().create([authorized_values])
 
     @api.onchange("share_plan_id")
     def _onchange_share_plan_id(self):
@@ -140,5 +186,5 @@ class CsaMembership(models.Model):
         for membership in self:
             if membership.state != "active":
                 raise ValidationError(_("Only active memberships can be cancelled."))
-            membership.state = "cancelled"
+            membership._write_authorized({"state": "cancelled"})
         return True

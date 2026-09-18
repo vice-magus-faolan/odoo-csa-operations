@@ -1,6 +1,6 @@
 from datetime import date
 
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests.common import TransactionCase
 
 
@@ -20,6 +20,17 @@ class TestCsaCore(TransactionCase):
             "name": "Vegetable", "season_id": self.season.id,
             "default_drop_site_id": self.site.id, "capacity": 1,
         })
+        manager_group = self.env.ref("csa_core.group_csa_manager")
+        internal_group = self.env.ref("base.group_user")
+        self.manager = self.env["res.users"].with_context(no_reset_password=True).create({
+            "name": "CSA Manager", "login": "csa-manager",
+            "company_id": self.company.id,
+            "company_ids": [(6, 0, [self.company.id])],
+            "group_ids": [(6, 0, [internal_group.id, manager_group.id])],
+        })
+
+    def _as_manager(self, recordset):
+        return recordset.with_user(self.manager).with_context(allowed_company_ids=[self.company.id])
 
     def test_membership_capacity_requires_a_reasoned_override(self):
         membership_model = self.env["csa.membership"]
@@ -31,13 +42,40 @@ class TestCsaCore(TransactionCase):
                 "partner_id": self.env["res.partner"].create({"name": "Member Two"}).id,
                 "share_plan_id": self.plan.id,
             })
-        override = membership_model.create({
+        override = self._as_manager(membership_model).action_create_capacity_override({
             "partner_id": self.env["res.partner"].create({"name": "Member Three"}).id,
             "share_plan_id": self.plan.id,
-            "capacity_override": True,
-            "capacity_override_reason": "Board-approved additional share",
-        })
+        }, "Board-approved additional share")
         self.assertTrue(override.capacity_override)
+
+    def test_manager_cannot_bypass_membership_state_or_capacity_override_audit(self):
+        membership_model = self.env["csa.membership"]
+        membership = membership_model.create({
+            "partner_id": self.partner.id, "share_plan_id": self.plan.id,
+        })
+        manager_membership = self._as_manager(membership)
+        with self.assertRaises(AccessError):
+            manager_membership.write({"state": "cancelled"})
+        with self.assertRaises(AccessError):
+            self._as_manager(membership_model).create({
+                "partner_id": self.env["res.partner"].create({"name": "Bypass Attempt"}).id,
+                "share_plan_id": self.plan.id,
+                "capacity_override": True,
+                "capacity_override_reason": "Forged generic write",
+            })
+
+        override = self._as_manager(membership_model).action_create_capacity_override({
+            "partner_id": self.env["res.partner"].create({"name": "Authorized Override"}).id,
+            "share_plan_id": self.plan.id,
+        }, "Board-approved additional share")
+        self.assertTrue(override.capacity_override)
+        self.assertEqual(override.capacity_override_reason, "Board-approved additional share")
+        self.assertEqual(override.capacity_override_by_id, self.manager)
+        self.assertTrue(override.capacity_override_at)
+        with self.assertRaises(AccessError):
+            self._as_manager(override).write({"capacity_override_reason": "Tampered"})
+        with self.assertRaises(AccessError):
+            self._as_manager(override).write({"capacity_override": False})
 
     def test_company_record_rule_hides_other_company_memberships(self):
         other_company = self.env["res.company"].create({"name": "Other Farm"})
