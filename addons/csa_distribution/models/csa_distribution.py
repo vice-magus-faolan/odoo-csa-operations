@@ -23,8 +23,19 @@ class CsaDistribution(models.Model):
 
     _season_date_uniq = models.Constraint("UNIQUE(season_id, distribution_date)", "A season can have only one distribution on a date.")
 
+    @api.model
+    def _reject_state_context_default(self):
+        if "default_state" in self.env.context:
+            raise AccessError(_("CSA distribution state requires an authorized transition action."))
+
+    @api.model
+    def default_get(self, fields_list):
+        self._reject_state_context_default()
+        return super().default_get(fields_list)
+
     @api.model_create_multi
     def create(self, values_list):
+        self._reject_state_context_default()
         for values in values_list:
             if "state" in values:
                 raise AccessError(_("CSA distribution state requires an authorized transition action."))
@@ -140,15 +151,33 @@ class CsaEntitlement(models.Model):
     ], required=True, default="scheduled", index=True)
 
     _membership_distribution_uniq = models.Constraint("UNIQUE(membership_id, distribution_id)", "A membership can have only one primary entitlement for a distribution.")
-    _GENERIC_WRITE_PROTECTED_FIELDS = frozenset({
+    _GENERIC_CREATE_PROTECTED_FIELDS = frozenset({
         "state", "drop_site_override_id", "drop_site_override_reason",
         "drop_site_override_by_id", "drop_site_override_at",
     })
+    _GENERIC_WRITE_PROTECTED_FIELDS = _GENERIC_CREATE_PROTECTED_FIELDS | frozenset({
+        "membership_id", "distribution_id", "drop_site_id",
+    })
+
+    @api.model
+    def _protected_context_default_keys(self):
+        return {f"default_{field_name}" for field_name in self._GENERIC_CREATE_PROTECTED_FIELDS}
+
+    @api.model
+    def _reject_protected_context_defaults(self):
+        if self._protected_context_default_keys().intersection(self.env.context):
+            raise AccessError(_("CSA entitlement lifecycle and drop-site exception defaults require an authorized action."))
+
+    @api.model
+    def default_get(self, fields_list):
+        self._reject_protected_context_defaults()
+        return super().default_get(fields_list)
 
     @api.model_create_multi
     def create(self, values_list):
+        self._reject_protected_context_defaults()
         for values in values_list:
-            self._reject_generic_write_protected_fields(values)
+            self._reject_generic_create_protected_fields(values)
         return super().create(values_list)
 
     def write(self, values):
@@ -156,10 +185,16 @@ class CsaEntitlement(models.Model):
         return super().write(values)
 
     @api.model
+    def _reject_generic_create_protected_fields(self, values):
+        protected_fields = self._GENERIC_CREATE_PROTECTED_FIELDS.intersection(values)
+        if protected_fields:
+            raise AccessError(_("CSA entitlement lifecycle and drop-site exception fields require an authorized action."))
+
+    @api.model
     def _reject_generic_write_protected_fields(self, values):
         protected_fields = self._GENERIC_WRITE_PROTECTED_FIELDS.intersection(values)
         if protected_fields:
-            raise AccessError(_("CSA entitlement lifecycle and drop-site exception fields require an authorized action."))
+            raise AccessError(_("CSA entitlement lifecycle and identity fields require an authorized action."))
 
     def _write_authorized(self, values):
         return super().write(values)

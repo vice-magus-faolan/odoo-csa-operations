@@ -77,6 +77,33 @@ class TestCsaCore(TransactionCase):
         with self.assertRaises(AccessError):
             self._as_manager(override).write({"capacity_override": False})
 
+    def test_context_defaults_cannot_forge_membership_lifecycle_or_exception_audit(self):
+        membership_model = self.env["csa.membership"]
+        forged_model = membership_model.with_context(
+            default_state="cancelled",
+            default_capacity_override=True,
+            default_capacity_override_reason="Forged context default",
+        )
+        with self.assertRaises(AccessError):
+            forged_model.default_get(["state", "capacity_override"])
+        with self.assertRaises(AccessError):
+            forged_model.create({
+                "partner_id": self.partner.id,
+                "share_plan_id": self.plan.id,
+            })
+
+        override = self._as_manager(membership_model).with_context(
+            default_state="cancelled",
+            default_capacity_override=False,
+        ).action_create_capacity_override({
+            "partner_id": self.env["res.partner"].create({"name": "Context-safe Override"}).id,
+            "share_plan_id": self.plan.id,
+        }, "Board-approved additional share")
+        self.assertEqual(override.state, "active")
+        self.assertTrue(override.capacity_override)
+        self.assertEqual(override.capacity_override_by_id, self.manager)
+        self.assertTrue(override.capacity_override_at)
+
     def test_company_record_rule_hides_other_company_memberships(self):
         other_company = self.env["res.company"].create({"name": "Other Farm"})
         other_partner = self.env["res.partner"].create({"name": "Other Member"})

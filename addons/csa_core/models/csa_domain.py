@@ -101,6 +101,28 @@ class CsaMembership(models.Model):
     })
 
     @api.model
+    def _protected_context_default_keys(self):
+        return {f"default_{field_name}" for field_name in self._GENERIC_WRITE_PROTECTED_FIELDS}
+
+    @api.model
+    def _reject_protected_context_defaults(self):
+        if self._protected_context_default_keys().intersection(self.env.context):
+            raise AccessError(_("CSA membership lifecycle and capacity exception defaults require an authorized action."))
+
+    @api.model
+    def _sanitized_protected_context(self):
+        protected_keys = self._protected_context_default_keys()
+        return {
+            key: value for key, value in self.env.context.items()
+            if key not in protected_keys
+        }
+
+    @api.model
+    def default_get(self, fields_list):
+        self._reject_protected_context_defaults()
+        return super().default_get(fields_list)
+
+    @api.model
     def _reject_generic_write_protected_fields(self, values):
         protected_fields = self._GENERIC_WRITE_PROTECTED_FIELDS.intersection(values)
         if protected_fields:
@@ -117,6 +139,7 @@ class CsaMembership(models.Model):
 
     @api.model_create_multi
     def create(self, values_list):
+        self._reject_protected_context_defaults()
         for values in values_list:
             self._reject_generic_write_protected_fields(values)
             if not values.get("drop_site_id") and values.get("share_plan_id"):
@@ -142,6 +165,7 @@ class CsaMembership(models.Model):
             raise ValidationError(_("A capacity override requires a recorded reason."))
         authorized_values = dict(values)
         authorized_values.update({
+            "state": "active",
             "capacity_override": True,
             "capacity_override_reason": reason,
             "capacity_override_by_id": self.env.user.id,
@@ -151,7 +175,8 @@ class CsaMembership(models.Model):
             authorized_values["drop_site_id"] = self.env["csa.share.plan"].browse(
                 authorized_values["share_plan_id"]
             ).default_drop_site_id.id
-        return super().create([authorized_values])
+        sanitized_self = self.with_context(self._sanitized_protected_context())
+        return super(CsaMembership, sanitized_self).create([authorized_values])
 
     @api.onchange("share_plan_id")
     def _onchange_share_plan_id(self):
