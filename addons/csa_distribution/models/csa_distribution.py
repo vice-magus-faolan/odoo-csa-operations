@@ -152,7 +152,7 @@ class CsaEntitlement(models.Model):
 
     _membership_distribution_uniq = models.Constraint("UNIQUE(membership_id, distribution_id)", "A membership can have only one primary entitlement for a distribution.")
     _GENERIC_CREATE_PROTECTED_FIELDS = frozenset({
-        "state", "drop_site_override_id", "drop_site_override_reason",
+        "state", "effective_drop_site_id", "drop_site_override_id", "drop_site_override_reason",
         "drop_site_override_by_id", "drop_site_override_at",
     })
     _GENERIC_WRITE_PROTECTED_FIELDS = _GENERIC_CREATE_PROTECTED_FIELDS | frozenset({

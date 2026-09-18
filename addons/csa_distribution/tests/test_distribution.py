@@ -130,6 +130,33 @@ class TestCsaDistribution(TransactionCase):
                 self.alternate_site, "Too late after member lock"
             )
 
+    def test_effective_drop_site_requires_authorized_action_before_and_after_member_lock(self):
+        self.membership._generate_entitlements()
+        entitlement = self.env["csa.entitlement"].search([
+            ("membership_id", "=", self.membership.id),
+            ("distribution_id", "=", self.first_distribution.id),
+        ])
+        manager_entitlement = self._as_manager(entitlement)
+
+        with self.assertRaises(AccessError):
+            manager_entitlement.write({"effective_drop_site_id": self.alternate_site.id})
+
+        manager_entitlement.action_set_drop_site_override(
+            self.alternate_site, "Member travel exception"
+        )
+        self.assertEqual(entitlement.effective_drop_site_id, self.alternate_site)
+        audit = self.env["csa.drop.site.override.audit"].sudo().search([
+            ("entitlement_id", "=", entitlement.id),
+        ])
+        self.assertEqual(len(audit), 1)
+        self.assertEqual(audit.reason, "Member travel exception")
+        self.assertEqual(audit.changed_by_id, self.manager)
+        self.assertTrue(audit.changed_at)
+
+        self._as_manager(self.first_distribution).action_lock_members()
+        with self.assertRaises(AccessError):
+            manager_entitlement.write({"effective_drop_site_id": self.default_site.id})
+
     def test_manager_cannot_bypass_states_or_drop_site_override_audit(self):
         self.membership._generate_entitlements()
         entitlement = self.env["csa.entitlement"].search([
