@@ -49,7 +49,9 @@ No payment credential, assistance, SNAP, eligibility document, portal controller
 
 - Share-plan capacity is checked for active non-overridden memberships. A capacity override requires a reason.
 - Membership and plan names are bounded by database uniqueness where an identity exists.
-- The sale-line and entitlement unique constraints are the retry-safe final boundaries.
+- `source_sale_line_id` is assigned only by the private sale-confirmation boundary; generic ORM/RPC create, write, and `default_*` paths reject it, and it is immutable after creation.
+- Before a membership is created or reused, that boundary requires one confirmed CSA sale line and derives the membership's company, partner, share plan, and default drop site from it. An existing mapping with any mismatched derived value is rejected rather than reused.
+- The sale-line and entitlement unique constraints remain the final retry-safe boundaries after those provenance checks.
 - A late membership creates only distributions on or after its start date that are still draft or open. There is no past or locked backfill and no Cycle 1 proration engine.
 - Primary entitlement identity is never accepted from generic ORM/RPC creation or `default_*` context. The private membership-generation boundary validates active membership, start date, company and season, default drop site, and a draft or open distribution before creation.
 - Employee CSA users receive company-scoped read access. CSA managers receive create and write access where authorized, but generic entitlement identity creation is denied and no deletion right exists, preserving history.
@@ -58,7 +60,7 @@ No payment credential, assistance, SNAP, eligibility document, portal controller
 
 ## Focused acceptance evidence
 
-The module tests cover relationship construction, capacity override, company record-rule isolation, primary uniqueness, generation retry, one-week site override, history preservation, one membership per relevant sale line, repeated confirmation, and rejected multi-quantity lines.
+The module tests cover relationship construction, capacity override, company record-rule isolation, primary uniqueness, generation retry, one-week site override, history preservation, one membership per relevant sale line, repeated confirmation, rejected multi-quantity lines, manager denial of sale-line origin forging/rebinding, and rejection of a deliberately simulated invalid legacy source mapping.
 
 ## Unknowns and bounded backlog
 
