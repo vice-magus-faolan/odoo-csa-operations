@@ -51,7 +51,8 @@ No payment credential, assistance, SNAP, eligibility document, portal controller
 - Membership and plan names are bounded by database uniqueness where an identity exists.
 - The sale-line and entitlement unique constraints are the retry-safe final boundaries.
 - A late membership creates only distributions on or after its start date that are still draft or open. There is no past or locked backfill and no Cycle 1 proration engine.
-- Employee CSA users receive company-scoped read access. CSA managers receive create and write access but no deletion right, preserving history.
+- Primary entitlement identity is never accepted from generic ORM/RPC creation or `default_*` context. The private membership-generation boundary validates active membership, start date, company and season, default drop site, and a draft or open distribution before creation.
+- Employee CSA users receive company-scoped read access. CSA managers receive create and write access where authorized, but generic entitlement identity creation is denied and no deletion right exists, preserving history.
 - Portal users are not granted access. Any future portal surface must supply a separate authorization, IDOR, CSRF, and roster-data review.
 - Direct cross-company relations are rejected by Odoo company checks and model constraints.
 

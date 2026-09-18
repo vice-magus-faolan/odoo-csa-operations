@@ -2,7 +2,6 @@ from datetime import date, timedelta
 
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests.common import TransactionCase
-from psycopg2 import IntegrityError
 
 
 class TestCsaDistribution(TransactionCase):
@@ -51,19 +50,113 @@ class TestCsaDistribution(TransactionCase):
     def _as_manager(self, recordset):
         return recordset.with_user(self.manager).with_context(allowed_company_ids=[self.company.id])
 
-    def test_generation_is_idempotent_and_primary_identity_is_unique(self):
+    def test_generation_is_idempotent_and_generic_primary_creation_is_denied(self):
         self.membership._generate_entitlements()
         self.membership._generate_entitlements()
         entitlements = self.env["csa.entitlement"].search([
             ("membership_id", "=", self.membership.id),
         ])
         self.assertEqual(len(entitlements), 2)
-        with self.cr.savepoint(), self.assertRaises(IntegrityError):
-            self.env["csa.entitlement"].create({
+        with self.assertRaises(AccessError):
+            self._as_manager(self.env["csa.entitlement"]).create({
                 "membership_id": self.membership.id,
                 "distribution_id": self.first_distribution.id,
                 "drop_site_id": self.default_site.id,
             })
+
+    def test_manager_cannot_create_primary_entitlement_after_member_lock(self):
+        future_membership = self.env["csa.membership"].create({
+            "partner_id": self.partner.id,
+            "share_plan_id": self.plan.id,
+            "start_date": date.today() + timedelta(days=7),
+        })
+        self._as_manager(self.first_distribution).action_lock_members()
+        manager_entitlements = self._as_manager(self.env["csa.entitlement"])
+        identity_values = {
+            "membership_id": future_membership.id,
+            "distribution_id": self.first_distribution.id,
+            "drop_site_id": self.default_site.id,
+        }
+
+        with self.assertRaises(AccessError):
+            manager_entitlements.with_context(
+                default_membership_id=future_membership.id,
+                default_distribution_id=self.first_distribution.id,
+                default_drop_site_id=self.default_site.id,
+            ).default_get(["membership_id", "distribution_id", "drop_site_id"])
+
+        with self.assertRaises(AccessError):
+            manager_entitlements.create(identity_values)
+
+        with self.assertRaises(AccessError):
+            manager_entitlements.with_context(
+                default_membership_id=future_membership.id,
+                default_distribution_id=self.first_distribution.id,
+                default_drop_site_id=self.default_site.id,
+            ).create({})
+
+    def test_generation_only_creates_active_eligible_entitlements(self):
+        future_membership = self.env["csa.membership"].create({
+            "partner_id": self.partner.id,
+            "share_plan_id": self.plan.id,
+            "start_date": date.today() + timedelta(days=7),
+        })
+        self._as_manager(self.first_distribution).action_lock_members()
+
+        future_membership._generate_entitlements()
+
+        generated = self.env["csa.entitlement"].search([
+            ("membership_id", "=", future_membership.id),
+        ])
+        self.assertEqual(generated.distribution_id, self.second_distribution)
+
+    def test_generation_boundary_rejects_ineligible_identity(self):
+        identity_values = {
+            "membership_id": self.membership.id,
+            "distribution_id": self.first_distribution.id,
+            "drop_site_id": self.default_site.id,
+        }
+        self._as_manager(self.first_distribution).action_lock_members()
+        with self.assertRaises(ValidationError):
+            self.env["csa.entitlement"]._create_from_membership_generation([identity_values])
+
+        future_membership = self.env["csa.membership"].create({
+            "partner_id": self.partner.id,
+            "share_plan_id": self.plan.id,
+            "start_date": date.today() + timedelta(days=8),
+        })
+        with self.assertRaises(ValidationError):
+            self.env["csa.entitlement"]._create_from_membership_generation([{
+                "membership_id": future_membership.id,
+                "distribution_id": self.second_distribution.id,
+                "drop_site_id": self.default_site.id,
+            }])
+
+        other_company = self.env["res.company"].create({"name": "Other CSA"})
+        other_site = self.env["csa.drop.site"].create({
+            "name": "Other Site", "company_id": other_company.id,
+        })
+        other_season = self.env["csa.season"].create({
+            "name": "Other Autumn", "company_id": other_company.id,
+            "date_start": date.today(), "date_end": date.today() + timedelta(days=14),
+        })
+        other_distribution = self.env["csa.distribution"].create({
+            "season_id": other_season.id, "distribution_date": date.today(),
+        })
+        with self.assertRaises(ValidationError):
+            self.env["csa.entitlement"]._create_from_membership_generation([{
+                "membership_id": self.membership.id,
+                "distribution_id": other_distribution.id,
+                "drop_site_id": other_site.id,
+            }])
+
+        self.membership.action_cancel()
+        with self.assertRaises(ValidationError):
+            self.env["csa.entitlement"]._create_from_membership_generation([{
+                "membership_id": self.membership.id,
+                "distribution_id": self.second_distribution.id,
+                "drop_site_id": self.default_site.id,
+            }])
 
     def test_one_week_site_override_preserves_membership_default(self):
         self.membership._generate_entitlements()

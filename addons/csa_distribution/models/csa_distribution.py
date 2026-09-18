@@ -114,7 +114,7 @@ class CsaMembership(models.Model):
                 "drop_site_id": membership.drop_site_id.id,
             } for distribution in distributions if distribution.id not in existing_distribution_ids]
             if values:
-                entitlement_model.create(values)
+                entitlement_model._create_from_membership_generation(values)
         return True
 
     def action_cancel(self):
@@ -152,7 +152,8 @@ class CsaEntitlement(models.Model):
 
     _membership_distribution_uniq = models.Constraint("UNIQUE(membership_id, distribution_id)", "A membership can have only one primary entitlement for a distribution.")
     _GENERIC_CREATE_PROTECTED_FIELDS = frozenset({
-        "state", "effective_drop_site_id", "drop_site_override_id", "drop_site_override_reason",
+        "membership_id", "distribution_id", "drop_site_id", "state",
+        "effective_drop_site_id", "drop_site_override_id", "drop_site_override_reason",
         "drop_site_override_by_id", "drop_site_override_at",
     })
     _GENERIC_WRITE_PROTECTED_FIELDS = _GENERIC_CREATE_PROTECTED_FIELDS | frozenset({
@@ -179,6 +180,46 @@ class CsaEntitlement(models.Model):
         for values in values_list:
             self._reject_generic_create_protected_fields(values)
         return super().create(values_list)
+
+    @api.model
+    def _sanitized_protected_context(self):
+        protected_keys = self._protected_context_default_keys()
+        return {
+            key: value for key, value in self.env.context.items()
+            if key not in protected_keys
+        }
+
+    @api.model
+    def _validate_membership_generation_values(self, values_list):
+        for values in values_list:
+            identity_fields = {"membership_id", "distribution_id", "drop_site_id"}
+            if identity_fields.difference(values):
+                raise ValidationError(_("Membership generation requires complete entitlement identity."))
+            membership = self.env["csa.membership"].browse(values["membership_id"]).exists()
+            distribution = self.env["csa.distribution"].browse(values["distribution_id"]).exists()
+            drop_site = self.env["csa.drop.site"].browse(values["drop_site_id"]).exists()
+            if not membership or not distribution or not drop_site:
+                raise ValidationError(_("Membership generation requires existing entitlement records."))
+            if membership.state != "active":
+                raise ValidationError(_("Only active memberships can generate entitlements."))
+            if membership.start_date > distribution.distribution_date:
+                raise ValidationError(_("A membership cannot generate an entitlement before its start date."))
+            if distribution.state not in {"draft", "open"}:
+                raise ValidationError(_("Entitlements can only be generated for draft or open distributions."))
+            if (
+                membership.company_id != distribution.company_id
+                or membership.season_id != distribution.season_id
+            ):
+                raise ValidationError(_("Membership generation requires the same company and season."))
+            if drop_site.company_id != membership.company_id or drop_site != membership.drop_site_id:
+                raise ValidationError(_("Membership generation must use the membership default drop site."))
+
+    @api.model_create_multi
+    def _create_from_membership_generation(self, values_list):
+        # Private methods are not callable through RPC; this is the sole identity-create boundary.
+        self._validate_membership_generation_values(values_list)
+        sanitized_self = self.with_context(self._sanitized_protected_context())
+        return super(CsaEntitlement, sanitized_self).create(values_list)
 
     def write(self, values):
         self._reject_generic_write_protected_fields(values)
