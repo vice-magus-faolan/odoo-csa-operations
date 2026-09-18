@@ -1,0 +1,20 @@
+<odoo>
+    <record id="rule_csa_stock_fulfillment_company" model="ir.rule">
+        <field name="name">CSA stock fulfillment company isolation</field>
+        <field name="model_id" ref="model_csa_stock_fulfillment"/>
+        <field name="groups" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_csa_drop_site_batch_company" model="ir.rule">
+        <field name="name">CSA drop-site batch company isolation</field>
+        <field name="model_id" ref="model_csa_drop_site_batch"/>
+        <field name="groups" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+    <record id="rule_csa_dispatch_roster_line_company" model="ir.rule">
+        <field name="name">CSA dispatch roster company isolation</field>
+        <field name="model_id" ref="model_csa_dispatch_roster_line"/>
+        <field name="groups" eval="[(4, ref('csa_core.group_csa_user'))]"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>
