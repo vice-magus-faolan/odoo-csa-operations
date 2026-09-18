@@ -100,3 +100,85 @@ class TestCsaAllocation(TransactionCase):
         self._as_manager(allocation).action_propose()
         with self.assertRaises(ValidationError):
             self._as_manager(allocation).action_approve()
+
+    def test_manager_create_paths_lock_availability_and_output_after_approval(self):
+        allocation = self.env["csa.allocation"].create({
+            "distribution_id": self.distribution.id,
+        })
+        manager_availability = self._as_manager(self.env["csa.harvest.availability.line"])
+        manager_output = self._as_manager(self.env["csa.allocation.line"])
+        availability = manager_availability.create({
+            "allocation_id": allocation.id,
+            "product_id": self.product.id,
+            "quantity": 6,
+            "product_uom_id": self.product_uom.id,
+        })
+        unused_availability = manager_availability.create({
+            "allocation_id": allocation.id,
+            "product_id": self.product.id,
+            "quantity": 1,
+            "product_uom_id": self.product_uom.id,
+        })
+        manager_output.create({
+            "allocation_id": allocation.id,
+            "availability_line_id": availability.id,
+            "share_plan_id": self.plan.id,
+            "quantity": 2,
+            "product_uom_id": self.product_uom.id,
+        })
+
+        self._as_manager(allocation).action_propose()
+        self._as_manager(allocation).action_approve()
+
+        with self.assertRaises(ValidationError):
+            manager_availability.create({
+                "allocation_id": allocation.id,
+                "product_id": self.product.id,
+                "quantity": 1,
+                "product_uom_id": self.product_uom.id,
+            })
+        with self.assertRaises(ValidationError):
+            manager_availability.with_context(default_allocation_id=allocation.id).create([
+                {"product_id": self.product.id, "quantity": 1, "product_uom_id": self.product_uom.id},
+                {"product_id": self.product.id, "quantity": 1, "product_uom_id": self.product_uom.id},
+            ])
+        with self.assertRaises(ValidationError):
+            manager_output.create({
+                "allocation_id": allocation.id,
+                "availability_line_id": unused_availability.id,
+                "share_plan_id": self.plan.id,
+                "quantity": 1,
+                "product_uom_id": self.product_uom.id,
+            })
+        with self.assertRaises(ValidationError):
+            manager_output.with_context(default_allocation_id=allocation.id).create([
+                {
+                    "availability_line_id": unused_availability.id,
+                    "share_plan_id": self.plan.id,
+                    "quantity": 1,
+                    "product_uom_id": self.product_uom.id,
+                },
+                {
+                    "availability_line_id": unused_availability.id,
+                    "share_plan_id": self.plan.id,
+                    "quantity": 1,
+                    "product_uom_id": self.product_uom.id,
+                },
+            ])
+        with self.assertRaises(ValidationError):
+            self._as_manager(allocation).write({
+                "availability_line_ids": [(0, 0, {
+                    "product_id": self.product.id,
+                    "quantity": 1,
+                    "product_uom_id": self.product_uom.id,
+                })],
+            })
+        with self.assertRaises(ValidationError):
+            self._as_manager(allocation).write({
+                "line_ids": [(0, 0, {
+                    "availability_line_id": unused_availability.id,
+                    "share_plan_id": self.plan.id,
+                    "quantity": 1,
+                    "product_uom_id": self.product_uom.id,
+                })],
+            })

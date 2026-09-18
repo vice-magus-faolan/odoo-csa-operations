@@ -45,6 +45,25 @@ class CsaAllocation(models.Model):
                 raise AccessError(_("CSA allocation state requires an authorized action."))
         return super().create(values_list)
 
+    @api.model
+    def _ensure_draft_dependent_create(self, values_list, dependent_label):
+        default_allocation_id = self.env.context.get("default_allocation_id")
+        allocation_ids = {
+            values.get("allocation_id") or default_allocation_id
+            for values in values_list
+            if values.get("allocation_id") or default_allocation_id
+        }
+        if not allocation_ids:
+            return
+        allocations = self.sudo().browse(list(allocation_ids)).exists()
+        if len(allocations) != len(allocation_ids):
+            raise ValidationError(_("CSA allocation dependent lines require a valid allocation."))
+        if any(allocation.state != "draft" for allocation in allocations):
+            raise ValidationError(
+                _("%(dependent_label)s can only be added to a draft allocation.")
+                % {"dependent_label": dependent_label}
+            )
+
     def write(self, values):
         if "state" in values:
             raise AccessError(_("CSA allocation state requires an authorized action."))
@@ -134,6 +153,12 @@ class CsaHarvestAvailabilityLine(models.Model):
             if line.quantity < 0:
                 raise ValidationError(_("Harvest availability cannot be negative."))
 
+    @api.model_create_multi
+    def create(self, values_list):
+        self.env["csa.allocation"]._ensure_draft_dependent_create(
+            values_list, _("Harvest availability")
+        )
+        return super().create(values_list)
 
     def write(self, values):
         if any(line.allocation_id.state != "draft" for line in self):
@@ -196,6 +221,13 @@ class CsaAllocationLine(models.Model):
                 raise ValidationError(_("An allocation output must use availability from the same allocation."))
             if line.share_plan_id.season_id != line.allocation_id.distribution_id.season_id:
                 raise ValidationError(_("An allocation output share plan must belong to the distribution season."))
+
+    @api.model_create_multi
+    def create(self, values_list):
+        self.env["csa.allocation"]._ensure_draft_dependent_create(
+            values_list, _("Per-share allocation outputs")
+        )
+        return super().create(values_list)
 
     def write(self, values):
         if any(line.allocation_id.state != "draft" for line in self):
