@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Odoo runtime
+*.log
+*.pid
+filestore/
+sessions/
+
+# Local environment
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+
+# Generated test/runtime data
+.coverage.*
+artifacts/
+tmp/
