@@ -11,8 +11,8 @@ EXPECTED_DEPENDENCIES = {
     "csa_core": ["base"],
     "csa_sale": ["csa_distribution", "sale"],
     "csa_distribution": ["csa_core"],
-    "csa_allocation": ["csa_core", "csa_distribution"],
-    "csa_stock": ["csa_core", "csa_distribution", "csa_allocation", "stock"],
+    "csa_allocation": ["csa_core", "csa_distribution", "product"],
+    "csa_stock": ["csa_core", "csa_distribution", "csa_allocation", "stock", "stock_picking_batch"],
 }
 REQUIRED_PATHS = (
     "__init__.py", "__manifest__.py", "models/__init__.py",

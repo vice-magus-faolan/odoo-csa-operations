@@ -1,1 +1,7 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_csa_allocation_user,csa.allocation user,model_csa_allocation,csa_core.group_csa_user,1,0,0,0
+access_csa_allocation_manager,csa.allocation manager,model_csa_allocation,csa_core.group_csa_manager,1,1,1,0
+access_csa_harvest_availability_line_user,csa.harvest.availability.line user,model_csa_harvest_availability_line,csa_core.group_csa_user,1,0,0,0
+access_csa_harvest_availability_line_manager,csa.harvest.availability.line manager,model_csa_harvest_availability_line,csa_core.group_csa_manager,1,1,1,0
+access_csa_allocation_line_user,csa.allocation.line user,model_csa_allocation_line,csa_core.group_csa_user,1,0,0,0
+access_csa_allocation_line_manager,csa.allocation.line manager,model_csa_allocation_line,csa_core.group_csa_manager,1,1,1,0
