@@ -1,0 +1,57 @@
+name: odoo-csa-cycle1
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-postgres:16}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      POSTGRES_USER: ${POSTGRES_USER:-odoo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-odoo}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    mem_limit: 768m
+    cpus: 0.75
+
+  odoo:
+    image: ${ODOO_IMAGE:-odoo:19.0}
+    command:
+      - --addons-path=/usr/lib/python3/dist-packages/odoo/addons,/mnt/extra-addons
+      - --http-interface=0.0.0.0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HOST: db
+      PORT: 5432
+      USER: ${POSTGRES_USER:-odoo}
+      PASSWORD: ${POSTGRES_PASSWORD:-odoo}
+    group_add:
+      - ${ODOO_ADDONS_GID:-1002}
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python3 -c "from urllib.request import urlopen;
+          response = urlopen('http://127.0.0.1:8069/web/login', timeout=5);
+          assert response.status < 500"
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 30s
+    ports:
+      - 127.0.0.1:${ODOO_PORT:-8069}:8069
+    volumes:
+      - odoo-data:/var/lib/odoo
+      - ./addons:/mnt/extra-addons:ro
+    mem_limit: 1g
+    cpus: 1.5
+
+volumes:
+  postgres-data:
+  odoo-data:

@@ -6,3 +6,6 @@ cd "$repo_root"
 
 git diff --check
 python3 scripts/check_repo.py
+python3 scripts/check_modules.py
+docker compose config --quiet
+printf 'Canonical repository verification passed.\n'

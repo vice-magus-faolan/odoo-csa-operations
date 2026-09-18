@@ -1,0 +1,1 @@
+{'name': 'CSA Allocation', 'summary': 'Harvest-driven CSA allocation boundary.', 'version': '19.0.1.0.0', 'category': 'Services', 'license': 'LGPL-3', 'author': 'CSA Operations', 'depends': ['csa_core', 'csa_distribution'], 'data': ['security/ir.model.access.csv'], 'application': False, 'installable': True}
