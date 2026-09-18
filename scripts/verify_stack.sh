@@ -13,6 +13,27 @@ require_command() {
   command -v "$1" >/dev/null 2>&1 || { printf 'Required command is unavailable: %s\n' "$1" >&2; exit 1; }
 }
 
+require_database_identifier() {
+  local database_name="$1"
+  if [[ ! "$database_name" =~ ^[a-z_][a-z0-9_]{0,62}$ ]]; then
+    printf 'VERIFY_DATABASE must be a lowercase PostgreSQL identifier of at most 63 characters: %s\n' "$database_name" >&2
+    exit 1
+  fi
+}
+
+compose_database_value() {
+  local variable_name="$1" value
+  value="$(docker compose exec --no-TTY db printenv "$variable_name")" || {
+    printf 'Unable to read %s from the running database container.\n' "$variable_name" >&2
+    return 1
+  }
+  test -n "$value" || {
+    printf 'The running database container has an empty %s value.\n' "$variable_name" >&2
+    return 1
+  }
+  printf '%s' "$value"
+}
+
 container_health() {
   local service="$1" container_id
   container_id="$(docker compose ps -q "$service")"
@@ -30,6 +51,7 @@ record_image() {
 }
 
 require_command docker
+require_database_identifier "$verify_database"
 python3 scripts/check_repo.py
 python3 scripts/check_modules.py
 docker compose config --quiet
@@ -40,13 +62,18 @@ for service in db odoo; do
   record_image "$service"
 done
 
-if docker compose exec --no-TTY db psql -U "${POSTGRES_USER:-odoo}" -d "${POSTGRES_DB:-postgres}" -tAc "SELECT 1 FROM pg_database WHERE datname = '${verify_database}'" | tr -d '[:space:]' | grep -qx '1'; then
+postgres_user="$(compose_database_value POSTGRES_USER)"
+postgres_database="$(compose_database_value POSTGRES_DB)"
+# verify_database is immutable and has passed require_database_identifier, so it
+# cannot alter this SQL literal.
+database_exists_sql="SELECT 1 FROM pg_database WHERE datname = '${verify_database}'"
+if docker compose exec --no-TTY db psql -U "$postgres_user" -d "$postgres_database" -tAc "$database_exists_sql" | tr -d '[:space:]' | grep -qx '1'; then
   printf 'Verification database %s already exists. Refusing to reuse it; remove it explicitly before rerunning.\n' "$verify_database" >&2
   exit 1
 fi
 
 docker compose run --rm --no-deps odoo --addons-path="$addons_path" --http-interface=127.0.0.1 -d "$verify_database" --init "$(IFS=,; printf '%s' "${modules[*]}")" --without-demo=True --stop-after-init
-mapfile -t installed_modules < <(docker compose exec --no-TTY db psql -U "${POSTGRES_USER:-odoo}" -d "$verify_database" -Atc "SELECT name || ':' || state FROM ir_module_module WHERE name IN ('csa_core', 'csa_sale', 'csa_distribution', 'csa_allocation', 'csa_stock') ORDER BY name")
+mapfile -t installed_modules < <(docker compose exec --no-TTY db psql -U "$postgres_user" -d "$verify_database" -Atc "SELECT name || ':' || state FROM ir_module_module WHERE name IN ('csa_core', 'csa_sale', 'csa_distribution', 'csa_allocation', 'csa_stock') ORDER BY name")
 expected_modules=('csa_allocation:installed' 'csa_core:installed' 'csa_distribution:installed' 'csa_sale:installed' 'csa_stock:installed')
 if [[ "${installed_modules[*]}" != "${expected_modules[*]}" ]]; then
   printf 'Installed-module verification failed. Expected: %s; actual: %s\n' "${expected_modules[*]}" "${installed_modules[*]}" >&2

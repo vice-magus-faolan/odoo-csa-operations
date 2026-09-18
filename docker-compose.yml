@@ -23,6 +23,8 @@ services:
     command:
       - --addons-path=/usr/lib/python3/dist-packages/odoo/addons,/mnt/extra-addons
       - --http-interface=0.0.0.0
+      - --database=${POSTGRES_DB:-postgres}
+      - --init=base
     depends_on:
       db:
         condition: service_healthy
@@ -38,7 +40,7 @@ services:
         - CMD-SHELL
         - >-
           python3 -c "from urllib.request import urlopen;
-          response = urlopen('http://127.0.0.1:8069/web/login', timeout=5);
+          response = urlopen('http://127.0.0.1:8069/web/database/selector', timeout=5);
           assert response.status < 500"
       interval: 10s
       timeout: 10s
