@@ -18,7 +18,7 @@ class CsaAllocation(models.Model):
         ("draft", "Draft"),
         ("proposed", "Proposed"),
         ("approved", "Approved"),
-        ("fulfilled", "Fulfilled"),
+        ("fulfilled", "Stock Demand Generated"),
     ], required=True, default="draft", index=True)
     availability_line_ids = fields.One2many("csa.harvest.availability.line", "allocation_id")
     line_ids = fields.One2many("csa.allocation.line", "allocation_id")

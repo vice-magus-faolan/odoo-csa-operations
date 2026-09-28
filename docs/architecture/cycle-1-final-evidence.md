@@ -1,6 +1,6 @@
 # Cycle 1 final evidence and next-cycle recommendation
 
-This packet closes the Cycle 1 architecture-spike evidence at commit `069e12712eb21b52e6d6920999a1873da785cd57`. It separates observed results from bounded conclusions. The retained databases named below are isolated development evidence, not production data.
+This packet records Cycle 1 architecture-spike evidence run at implementation commit `069e12712eb21b52e6d6920999a1873da785cd57`. Its documentation was committed at `19102d84bcb40bc83ddec1acc68cca4eee8297e4`; the delivered Cycle 1 baseline is `8f0abe670503ec82625f2a5aa9937ff8674e0af1`, which added sale-line provenance hardening after the evidence packet. It separates observed results from bounded conclusions. The retained databases named below are isolated development evidence, not production data.
 
 ## 1. Architecture decision records
 

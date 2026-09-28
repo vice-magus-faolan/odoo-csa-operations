@@ -1,4 +1,7 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_csa_stock_fulfillment_manager,csa.stock.fulfillment manager,model_csa_stock_fulfillment,csa_core.group_csa_manager,1,0,1,0
+access_csa_stock_reservation_manager,csa.stock.reservation manager,model_csa_stock_reservation,csa_core.group_csa_manager,1,0,0,0
+access_csa_stock_shortage_manager,csa.stock.shortage manager,model_csa_stock_shortage,csa_core.group_csa_manager,1,0,0,0
+access_csa_stock_custody_event_manager,csa.stock.custody.event manager,model_csa_stock_custody_event,csa_core.group_csa_manager,1,0,0,0
 access_csa_drop_site_batch_manager,csa.drop.site.batch manager,model_csa_drop_site_batch,csa_core.group_csa_manager,1,0,1,0
 access_csa_dispatch_roster_line_manager,csa.dispatch.roster.line manager,model_csa_dispatch_roster_line,csa_core.group_csa_manager,1,0,1,0

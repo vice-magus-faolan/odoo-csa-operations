@@ -29,7 +29,7 @@ graph LR
 | drop-site loading | allocation/site batch | `stock.picking.batch`, including native print action |
 | roster | generated minimal roster line | no generic native data exposure |
 
-The batch report is usable as a loading summary. Individual packages are not generated: use native `stock.quant.package` only after a packing station proves that box-level package scanning is needed. Drop sites do not become locations in this spike; doing so would require proving the internal-transfer custody model. Native batch transfers are installed Community functionality; Dispatch Management availability, route sequence, route capacity, and printable dispatch artifacts remain an Enterprise/install-state investigation.
+The batch report is usable as a loading summary. Individual packages are not generated: use native `stock.package` only after a packing station proves that box-level package scanning is needed. Drop sites do not become locations in this spike; doing so would require proving the internal-transfer custody model. Native batch transfers are installed Community functionality; Dispatch Management availability, route sequence, route capacity, and printable dispatch artifacts remain an Enterprise/install-state investigation.
 
 ## Automated spike result
 
@@ -37,7 +37,7 @@ The focused 3-member/2-site test uses Carrot Lot A and Tomato Lot B. Plan A has 
 
 ## Evidence limits and unknowns
 
-This proves lot-to-picking-partner recall only for lots selected at allocation time and retained on native move lines. It does not prove field, harvest-event, wash/pack, worker, package, handoff signature, or final physical possession provenance. It also does not reserve stock or validate availability against on-hand inventory; availability is a manager-entered operational assertion.
+This proves lot-to-picking-partner recall only for lots selected at allocation time and retained on native move lines. It does not prove field, harvest-event, wash/pack, worker, package, handoff signature, or final physical possession provenance. It also does not reserve stock or validate availability against on-hand inventory; availability is a manager-entered operational assertion. Cycle 2 adds the reservation and custody boundary in ADR 0004 without rewriting this historical result.
 
 ## Backlog and next-cycle recommendation
 

@@ -201,7 +201,7 @@ purchase/enrollment      sale.order
 invoice                   account.move
 physical fulfillment     stock.picking
 harvest traceability     stock.lot
-packed box               stock.quant.package
+packed box               stock.package
 delivery grouping        stock.picking.batch
 ```
 
