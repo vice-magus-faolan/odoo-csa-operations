@@ -71,6 +71,28 @@ class TestCsaStock(TransactionCase):
             product, self.source_location, quantity, lot_id=lot,
         )
 
+    def _create_other_company(self):
+        company_model = self.env["res.company"]
+        values = {"name": "Other Farm"}
+        if "security_lead" in company_model._fields:
+            values["security_lead"] = False
+        else:
+            # A stale custom column can survive module removal in an existing DB.
+            # Supply a transactional default only for this isolated test fixture.
+            self.env.cr.execute("""
+                SELECT column_default IS NULL
+                  FROM information_schema.columns
+                 WHERE table_schema = current_schema()
+                   AND table_name = 'res_company'
+                   AND column_name = 'security_lead'
+            """)
+            needs_default = self.env.cr.fetchone()
+            if needs_default and needs_default[0]:
+                self.env.cr.execute(
+                    'ALTER TABLE "res_company" ALTER COLUMN "security_lead" SET DEFAULT 0.0'
+                )
+        return company_model.create(values)
+
     def _approved_allocation(self, outputs):
         allocation = self.env["csa.allocation"].create({"distribution_id": self.distribution.id})
         availability_by_product = {}
@@ -337,9 +359,17 @@ class TestCsaStock(TransactionCase):
         self.assertTrue(all(move.product_uom_qty == 0.5 for move in carrot_moves))
 
     def test_company_record_rules_hide_other_fulfillment_batch_and_roster(self):
-        other_company = self.env["res.company"].create({"name": "Other Farm"})
-        other_warehouse = self.env["stock.warehouse"].create({
-            "name": "Other Warehouse", "code": "OTHER", "company_id": other_company.id,
+        other_company = self._create_other_company()
+        other_source = self.env["stock.location"].create({
+            "name": "Other Source", "usage": "internal", "company_id": other_company.id,
+        })
+        other_destination = self.env["stock.location"].create({
+            "name": "Other Destination", "usage": "internal", "company_id": other_company.id,
+        })
+        other_picking_type = self.env["stock.picking.type"].with_company(other_company).create({
+            "name": "Other Deliveries", "code": "outgoing", "sequence_code": "OTHER",
+            "company_id": other_company.id, "default_location_src_id": other_source.id,
+            "default_location_dest_id": other_destination.id,
         })
         other_site = self.env["csa.drop.site"].create({
             "name": "Other Site", "company_id": other_company.id,
@@ -371,17 +401,17 @@ class TestCsaStock(TransactionCase):
             ("distribution_id", "=", other_distribution.id),
         ])
         other_picking = self.env["stock.picking"].create({
-            "picking_type_id": other_warehouse.out_type_id.id,
+            "picking_type_id": other_picking_type.id,
             "partner_id": other_partner.id,
-            "location_id": other_warehouse.lot_stock_id.id,
-            "location_dest_id": other_warehouse.wh_output_stock_loc_id.id,
+            "location_id": other_source.id,
+            "location_dest_id": other_destination.id,
         })
         other_fulfillment = self.env["csa.stock.fulfillment"]._create_from_stock_generation({
             "allocation_id": other_allocation.id, "entitlement_id": other_entitlement.id,
             "drop_site_id": other_site.id, "picking_id": other_picking.id,
         })
         other_batch = self.env["stock.picking.batch"].with_company(other_company).create({
-            "picking_type_id": other_warehouse.out_type_id.id,
+            "picking_type_id": other_picking_type.id,
         })
         other_drop_site_batch = self.env["csa.drop.site.batch"]._create_from_stock_generation({
             "allocation_id": other_allocation.id, "drop_site_id": other_site.id,
@@ -401,3 +431,162 @@ class TestCsaStock(TransactionCase):
             self.assertFalse(restricted_model.search([("id", "=", record.id)]))
             with self.assertRaises(AccessError):
                 restricted_model.browse(record.id).read(["id"])
+
+
+    def test_authorized_handoff_reconciles_all_fulfillments_before_completion(self):
+        self._add_stock(self.carrot, self.carrot_lot, 5)
+        allocation = self._approved_allocation([
+            (self.carrot, self.carrot_lot, self.plan_a, 2),
+            (self.carrot, self.carrot_lot, self.plan_b, 1),
+        ])
+        self._as_manager(allocation).action_generate_stock_fulfillment()
+        fulfillments = self._fulfillments(allocation)
+
+        for fulfillment in fulfillments:
+            manager_fulfillment = self._as_manager(fulfillment)
+            manager_fulfillment.action_record_packed()
+            manager_fulfillment.action_record_dispatched()
+            manager_fulfillment.action_record_site_received()
+
+        with self.assertRaises(ValidationError):
+            self._as_manager(self.distribution).action_complete()
+
+        for fulfillment in fulfillments:
+            self._as_manager(fulfillment).action_record_member_handoff()
+            self._as_manager(fulfillment).action_record_member_handoff()
+
+        self.assertTrue(all(fulfillment.picking_id.state == "done" for fulfillment in fulfillments))
+        self.assertTrue(all(fulfillment.custody_state == "member_handed_off" for fulfillment in fulfillments))
+        self.assertTrue(all(fulfillment.entitlement_id.state == "delivered" for fulfillment in fulfillments))
+        handoffs = self.env["csa.stock.custody.event"].search([
+            ("fulfillment_id", "in", fulfillments.ids),
+            ("event_type", "=", "member_handed_off"),
+        ])
+        self.assertEqual(len(handoffs), len(fulfillments))
+        with self.assertRaises(AccessError):
+            self._as_manager(fulfillments.entitlement_id).action_mark_delivered()
+
+        batch = self.env["csa.drop.site.batch"].search([("allocation_id", "=", allocation.id)])
+        self._as_manager(batch).action_reconcile()
+        self._as_manager(batch).action_reconcile()
+        self._as_manager(self.distribution).action_complete()
+        self.assertTrue(all(item.reconciliation_state == "reconciled" for item in batch))
+        self.assertEqual(self.distribution.state, "completed")
+
+    def test_external_native_done_requires_reconciliation_not_delivery(self):
+        self._add_stock(self.carrot, self.carrot_lot, 4)
+        allocation = self._approved_allocation([
+            (self.carrot, self.carrot_lot, self.plan_a, 2),
+        ])
+        self._as_manager(allocation).action_generate_stock_fulfillment()
+        fulfillment = self._fulfillments(allocation)[:1]
+
+        self.assertIs(fulfillment.picking_id.button_validate(), True)
+        self._as_manager(fulfillment).action_reconcile_native_outcome()
+        self._as_manager(fulfillment).action_reconcile_native_outcome()
+
+        self.assertEqual(fulfillment.picking_id.state, "done")
+        self.assertEqual(fulfillment.custody_state, "needs_reconciliation")
+        self.assertEqual(fulfillment.entitlement_id.state, "scheduled")
+        events = self.env["csa.stock.custody.event"].search([
+            ("fulfillment_id", "=", fulfillment.id),
+            ("event_type", "=", "native_done"),
+        ])
+        self.assertEqual(len(events), 1)
+
+    def test_external_native_cancellation_reconciles_once_without_duplicate_evidence(self):
+        allocation = self._approved_allocation([
+            (self.carrot, self.carrot_lot, self.plan_a, 1),
+        ])
+        self._as_manager(allocation).action_generate_stock_fulfillment()
+        fulfillment = self._fulfillments(allocation)[:1]
+
+        fulfillment.picking_id.action_cancel()
+        self._as_manager(fulfillment).action_reconcile_native_outcome()
+        self._as_manager(fulfillment).action_reconcile_native_outcome()
+
+        self.assertEqual(fulfillment.picking_id.state, "cancel")
+        self.assertEqual(fulfillment.custody_state, "cancelled")
+        self.assertEqual(fulfillment.entitlement_id.state, "cancelled")
+        events = self.env["csa.stock.custody.event"].search([
+            ("fulfillment_id", "=", fulfillment.id),
+            ("event_type", "=", "native_cancelled"),
+        ])
+        self.assertEqual(len(events), 1)
+
+    def test_post_dispatch_native_cancellation_requires_reconciliation(self):
+        self._add_stock(self.carrot, self.carrot_lot, 4)
+        allocation = self._approved_allocation([
+            (self.carrot, self.carrot_lot, self.plan_a, 2),
+        ])
+        self._as_manager(allocation).action_generate_stock_fulfillment()
+        fulfillment = self._fulfillments(allocation)[:1]
+
+        manager_fulfillment = self._as_manager(fulfillment)
+        manager_fulfillment.action_record_packed()
+        manager_fulfillment.action_record_dispatched()
+        manager_fulfillment.action_record_site_received()
+
+        # A native cancellation after dispatch must never close the CSA pair:
+        # stock already left custody, so the terminal pair is not provable.
+        fulfillment.picking_id.action_cancel()
+        self._as_manager(fulfillment).action_reconcile_native_outcome()
+        self._as_manager(fulfillment).action_reconcile_native_outcome()
+
+        self.assertEqual(fulfillment.picking_id.state, "cancel")
+        self.assertEqual(fulfillment.custody_state, "needs_reconciliation")
+        self.assertEqual(fulfillment.entitlement_id.state, "scheduled")
+        with self.assertRaises(ValidationError):
+            self._as_manager(self.distribution).action_complete()
+        events = self.env["csa.stock.custody.event"].search([
+            ("fulfillment_id", "=", fulfillment.id),
+            ("event_type", "=", "native_cancelled"),
+        ])
+        self.assertEqual(len(events), 1)
+
+    def test_stale_full_reservation_projection_blocks_custody_transitions(self):
+        self._add_stock(self.carrot, self.carrot_lot, 4)
+        allocation = self._approved_allocation([
+            (self.carrot, self.carrot_lot, self.plan_a, 2),
+        ])
+        self._as_manager(allocation).action_generate_stock_fulfillment()
+        fulfillment = self._fulfillments(allocation)[:1]
+        self.assertEqual(fulfillment.custody_state, "ready_for_pack")
+
+        # Native unreservation outside CSA actions makes the stored "full"
+        # projection stale; packing must re-observe and fail closed, leaving
+        # no immutable packed evidence.
+        fulfillment.picking_id.do_unreserve()
+        with self.assertRaises(ValidationError):
+            self._as_manager(fulfillment).action_record_packed()
+        self.assertFalse(self.env["csa.stock.custody.event"].search([
+            ("fulfillment_id", "=", fulfillment.id),
+            ("event_type", "=", "packed"),
+        ]))
+
+        # Recovery: replenished retry re-observes native reservation, unblocks
+        # custody, and packing then succeeds.
+        self._add_stock(self.carrot, self.carrot_lot, 4)
+        self._as_manager(fulfillment).action_retry_reservation()
+        fulfillment.invalidate_recordset()
+        self.assertEqual(fulfillment.reservation_state, "full")
+        self.assertEqual(fulfillment.custody_state, "ready_for_pack")
+        self._as_manager(fulfillment).action_record_packed()
+        self.assertEqual(fulfillment.custody_state, "packed")
+
+    def test_cancelled_native_picking_blocks_remaining_custody_transitions(self):
+        self._add_stock(self.carrot, self.carrot_lot, 4)
+        allocation = self._approved_allocation([
+            (self.carrot, self.carrot_lot, self.plan_a, 2),
+        ])
+        self._as_manager(allocation).action_generate_stock_fulfillment()
+        fulfillment = self._fulfillments(allocation)[:1]
+
+        fulfillment.picking_id.action_cancel()
+        with self.assertRaises(ValidationError):
+            self._as_manager(fulfillment).action_record_packed()
+        self.assertEqual(fulfillment.custody_state, "ready_for_pack")
+        self.assertFalse(self.env["csa.stock.custody.event"].search([
+            ("fulfillment_id", "=", fulfillment.id),
+            ("event_type", "=", "packed"),
+        ]))

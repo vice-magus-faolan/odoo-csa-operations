@@ -130,7 +130,7 @@ class CsaAllocation(models.Model):
         self.ensure_one()
         fulfillments = self.env["csa.stock.fulfillment"].search([
             ("allocation_id", "=", self.id),
-            ("custody_state", "not in", ["dispatched", "site_received", "cancelled", "needs_reconciliation"]),
+            ("custody_state", "not in", ["dispatched", "site_received", "member_handed_off", "cancelled", "needs_reconciliation"]),
         ])
         fulfillments._normalize_legacy_demand_only()
         pickings = fulfillments.picking_id.filtered(
@@ -140,6 +140,70 @@ class CsaAllocation(models.Model):
             pickings.action_confirm()
             pickings.action_assign()
         fulfillments._observe_native_reservation()
+
+
+class CsaDistribution(models.Model):
+    _inherit = "csa.distribution"
+
+    def _require_stock_operations_authority(self):
+        if not self.env.user.has_group("csa_core.group_csa_manager"):
+            raise AccessError(_("Only CSA managers can complete stock-backed distributions."))
+        if not self.env.user.has_group("stock.group_stock_user"):
+            raise AccessError(_("CSA stock operations require native Inventory User authority."))
+
+    def action_start(self):
+        self._require_stock_operations_authority()
+        fulfillment_model = self.env["csa.stock.fulfillment"]
+        for distribution in self:
+            dispatched = fulfillment_model.search_count([
+                ("allocation_id.distribution_id", "=", distribution.id),
+                ("custody_state", "=", "dispatched"),
+            ])
+            if not dispatched:
+                raise ValidationError(_("A stock-backed distribution starts only after an authorized dispatch."))
+        return super().action_start()
+
+    def action_complete(self):
+        self._require_stock_operations_authority()
+        fulfillment_model = self.env["csa.stock.fulfillment"]
+        batch_model = self.env["csa.drop.site.batch"]
+        entitlement_model = self.env["csa.entitlement"]
+        for distribution in self:
+            pending_entitlements = entitlement_model.search_count([
+                ("distribution_id", "=", distribution.id),
+                ("state", "not in", ["delivered", "cancelled"]),
+            ])
+            unreconciled_fulfillments = fulfillment_model.search_count([
+                ("allocation_id.distribution_id", "=", distribution.id),
+                ("custody_state", "not in", ["member_handed_off", "cancelled"]),
+            ])
+            batches = batch_model.search([("allocation_id.distribution_id", "=", distribution.id)])
+            if (
+                pending_entitlements
+                or unreconciled_fulfillments
+                or not batches
+                or any(batch.reconciliation_state != "reconciled" for batch in batches)
+            ):
+                raise ValidationError(_("Every fulfillment must be reconciled before distribution completion."))
+        return super().action_complete()
+
+
+class CsaEntitlement(models.Model):
+    _inherit = "csa.entitlement"
+
+    def action_mark_delivered(self):
+        raise AccessError(_("Entitlements are delivered only by the authorized stock handoff action."))
+
+    def _mark_delivered_from_stock_handoff(self, fulfillment):
+        self.ensure_one()
+        if (
+            fulfillment.entitlement_id != self
+            or fulfillment.company_id != self.company_id
+            or fulfillment.picking_id.state != "done"
+            or self.state not in {"scheduled", "ready"}
+        ):
+            raise ValidationError(_("The native handoff does not match an active entitlement."))
+        return self._write_authorized({"state": "delivered"})
 
 
 class CsaStockFulfillment(models.Model):
@@ -165,6 +229,7 @@ class CsaStockFulfillment(models.Model):
         ("packed", "Packed"),
         ("dispatched", "Dispatched"),
         ("site_received", "Site Received"),
+        ("member_handed_off", "Member Handed Off"),
         ("cancelled", "Cancelled"),
         ("needs_reconciliation", "Needs Reconciliation"),
     ], required=True, default="generated", readonly=True, index=True)
@@ -350,6 +415,12 @@ class CsaStockFulfillment(models.Model):
                 continue
             if fulfillment.custody_state != expected_state:
                 raise ValidationError(_("The fulfillment is not in the required custody state."))
+            if next_state != "cancelled" and fulfillment.picking_id.state in {"cancel", "done"}:
+                raise ValidationError(_("The native picking is no longer eligible for this custody step."))
+            # Re-observe native reservation before recording evidence: the
+            # stored projection may be stale, and immutable custody events must
+            # attest the live native state, not a remembered one.
+            fulfillment._observe_native_reservation()
             if next_state == "packed" and fulfillment.reservation_state != "full":
                 raise ValidationError(_("Only fully reserved fulfillment can be packed."))
             event_model._create_from_custody_transition(fulfillment, event_type, next_state)
@@ -358,16 +429,115 @@ class CsaStockFulfillment(models.Model):
 
     def _operation_key(self, event_type):
         self.ensure_one()
-        return f"{event_type}:{self.id}:1"
+        return f"{event_type}:{self.id}:{self._batch_for_custody().manifest_revision}"
 
     def action_record_packed(self):
         return self._record_custody_transition("packed", "ready_for_pack", "packed")
 
     def action_record_dispatched(self):
-        return self._record_custody_transition("dispatched", "packed", "dispatched")
+        result = self._record_custody_transition("dispatched", "packed", "dispatched")
+        for fulfillment in self:
+            distribution = fulfillment.allocation_id.distribution_id
+            if distribution.state == "operations_frozen":
+                distribution.action_start()
+        return result
 
     def action_record_site_received(self):
         return self._record_custody_transition("site_received", "dispatched", "site_received")
+
+    def _record_reconciliation_outcome(self, event_type, next_state):
+        event_model = self.env["csa.stock.custody.event"]
+        if self.custody_state == next_state:
+            existing = event_model.search([
+                ("operation_key", "=", self._operation_key(event_type)),
+            ], limit=1)
+            if not existing:
+                raise ValidationError(_("A terminal stock outcome is missing immutable evidence."))
+            return existing
+        event = event_model._create_from_custody_transition(self, event_type, next_state)
+        self._write_from_stock_operation({"custody_state": next_state})
+        return event
+
+    _PRE_DISPATCH_CUSTODY_STATES = frozenset({
+        "generated", "reservation_blocked", "ready_for_pack", "packed",
+    })
+    _OPEN_CUSTODY_STATES = frozenset({
+        "generated", "reservation_blocked", "ready_for_pack", "packed",
+        "dispatched", "site_received",
+    })
+
+    def action_reconcile_native_outcome(self):
+        self._require_operations_authority()
+        for fulfillment in self:
+            if fulfillment.custody_state in {"member_handed_off", "cancelled"}:
+                continue
+            picking = fulfillment.picking_id
+            if picking.state == "cancel":
+                # Stock that already left custody cannot be terminally cancelled
+                # from a native cancellation: that would reconcile a fulfillment
+                # whose goods were dispatched or received at a site. Only a
+                # pre-dispatch cancellation may close the CSA pair terminally.
+                if (
+                    fulfillment.custody_state not in self._PRE_DISPATCH_CUSTODY_STATES
+                    or fulfillment.entitlement_id.state not in {"scheduled", "ready"}
+                ):
+                    fulfillment._record_reconciliation_outcome("native_cancelled", "needs_reconciliation")
+                else:
+                    fulfillment.entitlement_id._cancel_for_authorized_distribution()
+                    fulfillment._record_reconciliation_outcome("native_cancelled", "cancelled")
+            elif picking.state == "done":
+                event_type = "native_backorder" if picking.backorder_ids else "native_done"
+                fulfillment._record_reconciliation_outcome(event_type, "needs_reconciliation")
+            else:
+                fulfillment._observe_native_reservation()
+        return True
+
+    def action_record_member_handoff(self):
+        self._require_operations_authority()
+        event_model = self.env["csa.stock.custody.event"]
+        for fulfillment in self:
+            if fulfillment.custody_state == "member_handed_off":
+                if not event_model.search([
+                    ("operation_key", "=", fulfillment._operation_key("member_handed_off")),
+                ], limit=1):
+                    raise ValidationError(_("A delivered fulfillment is missing immutable handoff evidence."))
+                continue
+            if fulfillment.custody_state != "site_received":
+                raise ValidationError(_("Only a site-received fulfillment can be handed off."))
+            # Re-observe native reservation and links: the stored projection may
+            # be stale and must not authorize an irreversible handoff.
+            fulfillment._observe_native_reservation()
+            if fulfillment.reservation_state != "full":
+                raise ValidationError(_("Only a fully reserved site-received fulfillment can be handed off."))
+            picking = fulfillment.picking_id
+            if picking.state in {"cancel", "done"}:
+                raise ValidationError(_("The native picking is not eligible for member handoff."))
+            result = picking.button_validate()
+            if result is not True:
+                raise ValidationError(_("Native picking validation requires an unsupported interactive step."))
+            picking.invalidate_recordset(["state", "backorder_ids"])
+            if picking.state != "done" or picking.backorder_ids:
+                raise ValidationError(_("Native picking handoff did not complete without a backorder."))
+            fulfillment.entitlement_id._mark_delivered_from_stock_handoff(fulfillment)
+            fulfillment._record_reconciliation_outcome("member_handed_off", "member_handed_off")
+        return True
+
+    def _is_reconciled(self):
+        self.ensure_one()
+        has_open_shortage = any(shortage.state == "awaiting_stock" for shortage in self.env[
+            "csa.stock.shortage"
+        ].search([("fulfillment_id", "=", self.id)]))
+        if self.custody_state == "member_handed_off":
+            return (
+                self.entitlement_id.state == "delivered"
+                and self.picking_id.state == "done"
+                and not has_open_shortage
+            )
+        return (
+            self.custody_state == "cancelled"
+            and self.entitlement_id.state == "cancelled"
+            and self.picking_id.state == "cancel"
+        )
 
     def action_cancel_pre_dispatch(self):
         self._require_operations_authority()
@@ -381,9 +551,9 @@ class CsaStockFulfillment(models.Model):
                 or fulfillment.picking_id.state in {"cancel", "done"}
             ):
                 raise ValidationError(_("Only pre-dispatch, not-done fulfillment can be cancelled."))
-            fulfillment.picking_id.action_cancel()
             if fulfillment.entitlement_id.state not in {"scheduled", "ready"}:
                 raise ValidationError(_("Only active entitlement fulfillment can be cancelled."))
+            fulfillment.picking_id.action_cancel()
             fulfillment.entitlement_id._cancel_for_authorized_distribution()
             event_model._create_from_custody_transition(fulfillment, "cancelled", "cancelled")
             fulfillment._write_from_stock_operation({"custody_state": "cancelled"})
@@ -563,7 +733,12 @@ class CsaStockCustodyEvent(models.Model):
         ("packed", "Packed"),
         ("dispatched", "Dispatched"),
         ("site_received", "Site Received"),
+        ("member_handed_off", "Member Handed Off"),
         ("cancelled", "Cancelled"),
+        ("native_cancelled", "Native Cancellation Reconciled"),
+        ("native_done", "Native Completion Requires Reconciliation"),
+        ("native_backorder", "Native Backorder Requires Reconciliation"),
+        ("reconciled", "Reconciled"),
     ], required=True, readonly=True, index=True)
     custody_state = fields.Selection(related="fulfillment_id.custody_state", readonly=True)
     manifest_revision = fields.Integer(required=True, readonly=True)
@@ -614,6 +789,7 @@ class CsaDropSiteBatch(models.Model):
     batch_id = fields.Many2one("stock.picking.batch", required=True, ondelete="restrict", check_company=True)
     company_id = fields.Many2one(related="allocation_id.company_id", store=True, index=True)
     manifest_revision = fields.Integer(required=True, readonly=True, default=1)
+    reconciliation_state = fields.Selection([("open", "Open"), ("reconciled", "Reconciled")], required=True, readonly=True, default="open", index=True)
     _allocation_site_uniq = models.Constraint(
         "UNIQUE(allocation_id, drop_site_id)", "A site has one batch per allocation."
     )
@@ -628,9 +804,33 @@ class CsaDropSiteBatch(models.Model):
     def unlink(self):
         raise AccessError(_("CSA drop-site batches are retained as operational evidence."))
 
+    def _write_from_stock_operation(self, values):
+        return super(CsaDropSiteBatch, self.sudo()).write(values)
+
     @api.model
     def _create_from_stock_generation(self, values):
         return super(CsaDropSiteBatch, self).create([values])
+
+    def action_reconcile(self):
+        if not self.env.user.has_group("csa_core.group_csa_manager"):
+            raise AccessError(_("Only CSA managers can reconcile a drop-site batch."))
+        if not self.env.user.has_group("stock.group_stock_user"):
+            raise AccessError(_("CSA stock reconciliation requires native Inventory User authority."))
+        event_model = self.env["csa.stock.custody.event"]
+        for batch in self:
+            fulfillments = self.env["csa.stock.fulfillment"].search([
+                ("allocation_id", "=", batch.allocation_id.id),
+                ("drop_site_id", "=", batch.drop_site_id.id),
+            ])
+            if not fulfillments or any(not fulfillment._is_reconciled() for fulfillment in fulfillments):
+                raise ValidationError(_("Every site fulfillment must have a reconciled terminal outcome."))
+            for fulfillment in fulfillments:
+                event_model._create_from_custody_transition(
+                    fulfillment, "reconciled", fulfillment.custody_state
+                )
+            if batch.reconciliation_state != "reconciled":
+                batch._write_from_stock_operation({"reconciliation_state": "reconciled"})
+        return True
 
 
 class CsaDispatchRosterLine(models.Model):

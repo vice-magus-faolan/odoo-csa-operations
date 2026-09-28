@@ -6,9 +6,11 @@ The project models CSA-specific concepts—seasons, share plans, memberships, di
 
 ## Status
 
-Cycle 1 now contains a verified Odoo 19 architecture spike for exactly `csa_core`, `csa_sale`, `csa_distribution`, `csa_allocation`, and `csa_stock`. It proves the bounded path from confirmed CSA sale line through membership, entitlement, approved allocation, native stock fulfillment, lot-bearing move lines, and drop-site batches. It deliberately does not implement portal workflows, payment customization, Dispatch Management, MRP, route optimization, SNAP, assistance, or custom mobile applications.
+Cycle 1 contains a verified Odoo 19 architecture spike for exactly `csa_core`, `csa_sale`, `csa_distribution`, `csa_allocation`, and `csa_stock`. It proves the bounded path from confirmed CSA sale line through membership, entitlement, approved allocation, native stock fulfillment, lot-bearing move lines, and drop-site batches.
 
-See [`docs/architecture/cycle-1-final-evidence.md`](docs/architecture/cycle-1-final-evidence.md) for the ten Cycle 1 deliverables, observed zero-total checkout behavior, three-site batch evidence, limits, and next-cycle recommendation.
+Cycle 2 adds explicit native-reservation/shortage observation, custody evidence, authorized member handoff, native-outcome reconciliation, and a distribution completion gate. It deliberately does not implement portal workflows, payment customization, Dispatch Management, MRP, route optimization, SNAP, assistance, custom mobile applications, partial-handoff/backorder policy, or return/remedy workflows.
+
+See [`docs/architecture/cycle-1-final-evidence.md`](docs/architecture/cycle-1-final-evidence.md) for the bounded Cycle 1 evidence and [`docs/architecture/cycle-2-completion-reconciliation-evidence.md`](docs/architecture/cycle-2-completion-reconciliation-evidence.md) for Cycle 2 behavior, verification, recovery, and remaining unknowns.
 
 ## Design rules
 
