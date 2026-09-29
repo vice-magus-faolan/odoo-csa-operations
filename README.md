@@ -8,9 +8,9 @@ The project models CSA-specific concepts—seasons, share plans, memberships, di
 
 Cycle 1 contains a verified Odoo 19 architecture spike for exactly `csa_core`, `csa_sale`, `csa_distribution`, `csa_allocation`, and `csa_stock`. It proves the bounded path from confirmed CSA sale line through membership, entitlement, approved allocation, native stock fulfillment, lot-bearing move lines, and drop-site batches.
 
-Cycle 2 adds explicit native-reservation/shortage observation, custody evidence, authorized member handoff, native-outcome reconciliation, and a distribution completion gate. It deliberately does not implement portal workflows, payment customization, Dispatch Management, MRP, route optimization, SNAP, assistance, custom mobile applications, partial-handoff/backorder policy, or return/remedy workflows.
+Cycle 2 adds explicit native-reservation/shortage observation, custody evidence, authorized member handoff, native-outcome reconciliation, and a distribution completion gate. Cycle 3 adds manager-only operator surfaces for read-only loading summaries and pickup rosters, pre-lock skip/donation intent, missed-pickup evidence/correction, and hardened immutable lock evidence. It deliberately does not implement portal workflows, payment customization, Dispatch Management, MRP, route optimization, SNAP, assistance, custom mobile applications, partial-handoff/backorder policy, return/remedy workflows, a site/date operator role, or a custom roster PDF.
 
-See [`docs/architecture/cycle-1-final-evidence.md`](docs/architecture/cycle-1-final-evidence.md) for the bounded Cycle 1 evidence and [`docs/architecture/cycle-2-completion-reconciliation-evidence.md`](docs/architecture/cycle-2-completion-reconciliation-evidence.md) for Cycle 2 behavior, verification, recovery, and remaining unknowns.
+See [`docs/architecture/cycle-1-final-evidence.md`](docs/architecture/cycle-1-final-evidence.md) for the bounded Cycle 1 evidence, [`docs/architecture/cycle-2-completion-reconciliation-evidence.md`](docs/architecture/cycle-2-completion-reconciliation-evidence.md) for Cycle 2 behavior, and [`docs/architecture/cycle-3-operator-evidence.md`](docs/architecture/cycle-3-operator-evidence.md) with [`docs/operations/cycle-3-recovery.md`](docs/operations/cycle-3-recovery.md) for Cycle 3 verification, recovery, and remaining unknowns.
 
 ## Design rules
 

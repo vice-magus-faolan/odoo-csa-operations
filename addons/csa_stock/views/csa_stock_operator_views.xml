@@ -21,8 +21,44 @@
                 <field name="drop_site_id"/>
                 <field name="batch_id"/>
                 <field name="manifest_revision"/>
+                <field name="full_reservation_count"/>
+                <field name="open_shortage_count"/>
+                <field name="missed_count"/>
+                <field name="reconciliation_needed_count"/>
                 <field name="reconciliation_state"/>
             </list>
+        </field>
+    </record>
+    <record id="view_csa_drop_site_batch_operator_form" model="ir.ui.view">
+        <field name="name">csa.drop.site.batch.operator.form</field>
+        <field name="model">csa.drop.site.batch</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0" delete="0">
+                <header>
+                    <button name="action_open_native_batch" type="object" string="Open Native Batch" groups="csa_core.group_csa_manager"/>
+                    <button name="action_reconcile" type="object" string="Reconcile" groups="csa_core.group_csa_manager"/>
+                </header>
+                <sheet>
+                    <group string="Loading Summary">
+                        <field name="drop_site_id" readonly="1"/>
+                        <field name="manifest_revision" readonly="1"/>
+                        <field name="fulfillment_count" readonly="1"/>
+                        <field name="full_reservation_count" readonly="1"/>
+                        <field name="partial_reservation_count" readonly="1"/>
+                        <field name="zero_reservation_count" readonly="1"/>
+                        <field name="open_shortage_count" readonly="1"/>
+                        <field name="packed_count" readonly="1"/>
+                        <field name="dispatched_count" readonly="1"/>
+                        <field name="site_received_count" readonly="1"/>
+                        <field name="member_handed_off_count" readonly="1"/>
+                        <field name="missed_count" readonly="1"/>
+                        <field name="cancelled_count" readonly="1"/>
+                        <field name="skipped_entitlement_count" readonly="1"/>
+                        <field name="donation_intent_entitlement_count" readonly="1"/>
+                        <field name="reconciliation_needed_count" readonly="1"/>
+                    </group>
+                </sheet>
+            </form>
         </field>
     </record>
     <record id='view_csa_stock_fulfillment_operator_form' model='ir.ui.view'>

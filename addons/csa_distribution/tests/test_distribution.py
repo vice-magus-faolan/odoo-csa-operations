@@ -46,9 +46,19 @@ class TestCsaDistribution(TransactionCase):
             "company_ids": [(6, 0, [self.company.id])],
             "group_ids": [(6, 0, [internal_group.id, manager_group.id])],
         })
+        user_group = self.env.ref("csa_core.group_csa_user")
+        self.csa_user = self.env["res.users"].with_context(no_reset_password=True).create({
+            "name": "CSA User", "login": "distribution-user",
+            "company_id": self.company.id,
+            "company_ids": [(6, 0, [self.company.id])],
+            "group_ids": [(6, 0, [internal_group.id, user_group.id])],
+        })
 
     def _as_manager(self, recordset):
         return recordset.with_user(self.manager).with_context(allowed_company_ids=[self.company.id])
+
+    def _as_csa_user(self, recordset):
+        return recordset.with_user(self.csa_user).with_context(allowed_company_ids=[self.company.id])
 
     def test_generation_is_idempotent_and_generic_primary_creation_is_denied(self):
         self.membership._generate_entitlements()
@@ -199,6 +209,54 @@ class TestCsaDistribution(TransactionCase):
                 "distribution_id": self.first_distribution.id,
                 "drop_site_id": self.default_site.id,
             })
+
+    def test_member_lock_evidence_requires_the_authorized_lock_action(self):
+        distribution_model = self._as_manager(self.env["csa.distribution"])
+        values = {
+            "season_id": self.season.id,
+            "distribution_date": date.today() + timedelta(days=14),
+            "member_locked_by_id": self.manager.id,
+            "member_locked_at": "2026-09-29 12:00:00",
+        }
+
+        with self.assertRaises(AccessError):
+            distribution_model.create(values)
+        with self.assertRaises(AccessError):
+            distribution_model.with_context(
+                default_member_locked_by_id=self.manager.id,
+                default_member_locked_at="2026-09-29 12:00:00",
+            ).default_get(["member_locked_by_id", "member_locked_at"])
+        with self.assertRaises(AccessError):
+            distribution_model.with_context(
+                default_member_locked_by_id=self.manager.id,
+                default_member_locked_at="2026-09-29 12:00:00",
+            ).create({
+                "season_id": self.season.id,
+                "distribution_date": date.today() + timedelta(days=14),
+            })
+
+        self._as_manager(self.first_distribution).action_lock_members()
+        copied_values = self.first_distribution.copy_data({
+            "distribution_date": date.today() + timedelta(days=14),
+        })[0]
+        self.assertIn("member_locked_by_id", copied_values)
+        self.assertIn("member_locked_at", copied_values)
+        with self.assertRaises(AccessError):
+            distribution_model.create(copied_values)
+
+    def test_entitlement_operator_surface_is_manager_only(self):
+        self.membership._generate_entitlements()
+        entitlement = self.env["csa.entitlement"].search([
+            ("membership_id", "=", self.membership.id),
+            ("distribution_id", "=", self.first_distribution.id),
+        ])
+        manager_group = self.env.ref("csa_core.group_csa_manager")
+        self.assertEqual(self.env.ref("csa_distribution.menu_csa_entitlement_operator").group_ids, manager_group)
+        self.assertEqual(self.env.ref("csa_distribution.action_csa_entitlement_operator").group_ids, manager_group)
+        with self.assertRaises(AccessError):
+            self._as_csa_user(entitlement).read(["membership_id"])
+        with self.assertRaises(AccessError):
+            self._as_csa_user(self.env["csa.entitlement"]).search([])
 
     def test_entitlement_identity_pointers_require_authorized_action(self):
         self.membership._generate_entitlements()
@@ -363,6 +421,10 @@ class TestCsaDistribution(TransactionCase):
         self.assertEqual(entitlement.state, 'scheduled')
         self.assertEqual(reversal.reverses_event_id, skipped)
         self.assertEqual(skipped.reversed_by_id, reversal)
+        repeated_reversal = manager_entitlement.action_reverse_disposition('request_withdrawn')
+        self.assertEqual(repeated_reversal, reversal)
+        with self.assertRaises(ValidationError):
+            manager_entitlement.action_reverse_disposition('operator_error')
         donation = manager_entitlement.action_accept_donation_intent('farm_decision')
         self.assertEqual(entitlement.state, 'donation_intent')
         self.assertEqual(donation.event_type, 'donation_intent_accepted')

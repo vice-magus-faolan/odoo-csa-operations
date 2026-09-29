@@ -13,6 +13,25 @@ class CsaDistribution(models.Model):
 
     _LOCK_EVIDENCE_FIELDS = frozenset({"member_locked_by_id", "member_locked_at"})
 
+    @api.model
+    def _reject_lock_evidence_context_defaults(self):
+        protected_defaults = {f"default_{field}" for field in self._LOCK_EVIDENCE_FIELDS}
+        if protected_defaults.intersection(self.env.context):
+            raise AccessError(_("Member lock evidence requires the authorized lock action."))
+
+    @api.model
+    def default_get(self, fields_list):
+        self._reject_lock_evidence_context_defaults()
+        return super().default_get(fields_list)
+
+    @api.model_create_multi
+    def create(self, values_list):
+        self._reject_lock_evidence_context_defaults()
+        for values in values_list:
+            if self._LOCK_EVIDENCE_FIELDS.intersection(values):
+                raise AccessError(_("Member lock evidence requires the authorized lock action."))
+        return super().create(values_list)
+
     def write(self, values):
         if self._LOCK_EVIDENCE_FIELDS.intersection(values):
             raise AccessError(_("Member lock evidence requires the authorized lock action."))
@@ -190,12 +209,30 @@ class CsaEntitlement(models.Model):
         self.ensure_one()
         self._require_manager_authority()
         note = self._validate_reason(reason_code, note, self._REVERSAL_REASONS)
-        active_event = self.env["csa.entitlement.operator.event"].sudo().search([
+        event_model = self.env["csa.entitlement.operator.event"].sudo()
+        active_event = event_model.search([
             ("entitlement_id", "=", self.id),
             ("event_type", "in", ["skip_accepted", "donation_intent_accepted"]),
             ("reversed_by_id", "=", False),
         ], order="id desc", limit=1)
-        if not active_event or self.state != active_event.result_state:
+        if not active_event:
+            prior_reversal = event_model.search([
+                ("entitlement_id", "=", self.id),
+                ("event_type", "=", "disposition_reversed"),
+            ], order="id desc", limit=1)
+            if not prior_reversal:
+                raise ValidationError(_("This entitlement has no reversible active disposition."))
+            original_event = prior_reversal.reverses_event_id
+            operation_key = f"entitlement-event:{original_event.id}:reversal"
+            payload_hash = self._disposition_payload_hash(
+                "disposition_reversed", original_event.result_state,
+                original_event.predecessor_state, reason_code, note, original_event,
+            )
+            event = self._find_idempotent_disposition(operation_key, payload_hash)
+            if event and event.entitlement_id == self and self.state == original_event.predecessor_state:
+                return event
+            raise ValidationError(_("Reversal evidence does not match the entitlement state."))
+        if self.state != active_event.result_state:
             raise ValidationError(_("This entitlement has no reversible active disposition."))
         if self.distribution_id.state not in {"draft", "open"} or self._has_stock_fulfillment():
             raise ValidationError(_("A disposition can be reversed only before member lock and stock fulfillment."))

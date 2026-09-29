@@ -140,6 +140,14 @@ class TestCsaStock(TransactionCase):
         ])), 3)
         self.assertTrue(all(fulfillment.reservation_state == "zero" for fulfillment in fulfillments))
         self.assertTrue(all(move.quantity == 0 for move in fulfillments.picking_id.move_ids))
+        batch_a = self.env["csa.drop.site.batch"].search([
+            ("allocation_id", "=", allocation.id),
+            ("drop_site_id", "=", self.site_a.id),
+        ])
+        self.assertEqual(batch_a.fulfillment_count, 2)
+        self.assertEqual(batch_a.zero_reservation_count, 2)
+        self.assertEqual(batch_a.open_shortage_count, 4)
+        self.assertEqual(batch_a.reconciliation_needed_count, 2)
 
     def test_full_native_reservation_creates_demand_without_done_quantities(self):
         self._add_stock(self.carrot, self.carrot_lot, 4)
@@ -615,8 +623,18 @@ class TestCsaStock(TransactionCase):
         ])
         with self.assertRaises(ValidationError):
             self._as_manager(batch).action_reconcile()
+        self.assertEqual(batch.full_reservation_count, 2)
+        self.assertEqual(batch.missed_count, 1)
+        self.assertEqual(batch.site_received_count, 0)
 
         corrected = manager_fulfillment.action_correct_missed('member_present')
         self.assertEqual(fulfillment.custody_state, 'site_received')
         self.assertEqual(corrected.reverses_event_id, missed)
         self.assertEqual(missed.reversed_by_id, corrected)
+        batch.invalidate_recordset()
+        self.assertEqual(batch.missed_count, 0)
+        self.assertEqual(batch.site_received_count, 1)
+        repeated_correction = manager_fulfillment.action_correct_missed('member_present')
+        self.assertEqual(repeated_correction, corrected)
+        with self.assertRaises(ValidationError):
+            manager_fulfillment.action_correct_missed('operator_error')

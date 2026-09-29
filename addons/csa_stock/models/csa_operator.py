@@ -119,13 +119,28 @@ class CsaStockFulfillment(models.Model):
             raise ValidationError(_("The other reason code requires a note."))
         if len(note) > 500:
             raise ValidationError(_("Operational reason notes are limited to 500 characters."))
-        missed_event = self.env["csa.stock.custody.event"].sudo().search([
+        event_model = self.env["csa.stock.custody.event"].sudo()
+        missed_event = event_model.search([
             ("fulfillment_id", "=", self.id),
             ("event_type", "=", "missed_observed"),
             ("reversed_by_id", "=", False),
         ], order="id desc", limit=1)
         if not missed_event:
-            raise ValidationError(_("The missed-pickup observation is unavailable for correction."))
+            prior_correction = event_model.search([
+                ("fulfillment_id", "=", self.id),
+                ("event_type", "=", "missed_corrected"),
+            ], order="id desc", limit=1)
+            if not prior_correction:
+                raise ValidationError(_("The missed-pickup observation is unavailable for correction."))
+            missed_event = prior_correction.reverses_event_id
+            operation_key = f"custody-event:{missed_event.id}:correction"
+            payload_hash = self._outcome_payload_hash(
+                "missed_corrected", "missed", "site_received", reason_code, note, missed_event
+            )
+            event = self._find_outcome_event(operation_key, payload_hash)
+            if event and event.fulfillment_id == self and self.custody_state == "site_received":
+                return event
+            raise ValidationError(_("Correction evidence does not match the current projection."))
         operation_key = f"custody-event:{missed_event.id}:correction"
         payload_hash = self._outcome_payload_hash(
             "missed_corrected", "missed", "site_received", reason_code, note, missed_event
@@ -200,22 +215,60 @@ class CsaDropSiteBatch(models.Model):
 
     fulfillment_count = fields.Integer(compute="_compute_operator_summary")
     full_reservation_count = fields.Integer(compute="_compute_operator_summary")
+    partial_reservation_count = fields.Integer(compute="_compute_operator_summary")
+    zero_reservation_count = fields.Integer(compute="_compute_operator_summary")
+    open_shortage_count = fields.Integer(compute="_compute_operator_summary")
+    packed_count = fields.Integer(compute="_compute_operator_summary")
+    dispatched_count = fields.Integer(compute="_compute_operator_summary")
+    site_received_count = fields.Integer(compute="_compute_operator_summary")
+    member_handed_off_count = fields.Integer(compute="_compute_operator_summary")
     missed_count = fields.Integer(compute="_compute_operator_summary")
+    cancelled_count = fields.Integer(compute="_compute_operator_summary")
+    skipped_entitlement_count = fields.Integer(compute="_compute_operator_summary")
+    donation_intent_entitlement_count = fields.Integer(compute="_compute_operator_summary")
     reconciliation_needed_count = fields.Integer(compute="_compute_operator_summary")
 
     def _compute_operator_summary(self):
         fulfillment_model = self.env["csa.stock.fulfillment"]
+        shortage_model = self.env["csa.stock.shortage"]
+        entitlement_model = self.env["csa.entitlement"]
         for batch in self:
             fulfillments = fulfillment_model.search([
                 ("allocation_id", "=", batch.allocation_id.id),
                 ("drop_site_id", "=", batch.drop_site_id.id),
             ])
+            custody_counts = {state: len(fulfillments.filtered(
+                lambda record, state=state: record.custody_state == state
+            )) for state in ("packed", "dispatched", "site_received", "member_handed_off", "missed", "cancelled")}
+            site_entitlements = entitlement_model.search([
+                ("distribution_id", "=", batch.allocation_id.distribution_id.id),
+                ("effective_drop_site_id", "=", batch.drop_site_id.id),
+            ])
             batch.fulfillment_count = len(fulfillments)
             batch.full_reservation_count = len(fulfillments.filtered(
                 lambda record: record.reservation_state == "full"
             ))
-            batch.missed_count = len(fulfillments.filtered(
-                lambda record: record.custody_state == "missed"
+            batch.partial_reservation_count = len(fulfillments.filtered(
+                lambda record: record.reservation_state == "partial"
+            ))
+            batch.zero_reservation_count = len(fulfillments.filtered(
+                lambda record: record.reservation_state == "zero"
+            ))
+            batch.open_shortage_count = shortage_model.search_count([
+                ("fulfillment_id", "in", fulfillments.ids),
+                ("state", "=", "awaiting_stock"),
+            ])
+            batch.packed_count = custody_counts["packed"]
+            batch.dispatched_count = custody_counts["dispatched"]
+            batch.site_received_count = custody_counts["site_received"]
+            batch.member_handed_off_count = custody_counts["member_handed_off"]
+            batch.missed_count = custody_counts["missed"]
+            batch.cancelled_count = custody_counts["cancelled"]
+            batch.skipped_entitlement_count = len(site_entitlements.filtered(
+                lambda record: record.state == "skipped"
+            ))
+            batch.donation_intent_entitlement_count = len(site_entitlements.filtered(
+                lambda record: record.state == "donation_intent"
             ))
             batch.reconciliation_needed_count = len(fulfillments.filtered(
                 lambda record: not record._is_reconciled()
@@ -224,6 +277,8 @@ class CsaDropSiteBatch(models.Model):
     def action_open_native_batch(self):
         self.ensure_one()
         self._require_manager_authority()
+        self.batch_id.check_access_rights("read")
+        self.batch_id.check_access_rule("read")
         return {
             "type": "ir.actions.act_window",
             "res_model": "stock.picking.batch",

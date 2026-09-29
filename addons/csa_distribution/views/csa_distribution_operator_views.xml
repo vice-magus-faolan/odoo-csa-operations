@@ -75,8 +75,9 @@
         <field name="name">Entitlements</field>
         <field name="res_model">csa.entitlement</field>
         <field name="view_mode">list,form</field>
+        <field name="group_ids" eval="[(4, ref('csa_core.group_csa_manager'))]"/>
     </record>
     <menuitem id="menu_csa_operations_root" name="CSA Operations" sequence="30" groups="csa_core.group_csa_user"/>
     <menuitem id="menu_csa_distribution_operator" name="Distributions" parent="menu_csa_operations_root" action="action_csa_distribution_operator" sequence="10"/>
-    <menuitem id="menu_csa_entitlement_operator" name="Entitlements" parent="menu_csa_operations_root" action="action_csa_entitlement_operator" sequence="20"/>
+    <menuitem id="menu_csa_entitlement_operator" name="Entitlements" parent="menu_csa_operations_root" action="action_csa_entitlement_operator" sequence="20" groups="csa_core.group_csa_manager"/>
 </odoo>
