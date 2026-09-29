@@ -165,26 +165,31 @@ class CsaDistribution(models.Model):
 
     def action_complete(self):
         self._require_stock_operations_authority()
-        fulfillment_model = self.env["csa.stock.fulfillment"]
-        batch_model = self.env["csa.drop.site.batch"]
-        entitlement_model = self.env["csa.entitlement"]
+        fulfillment_model = self.env['csa.stock.fulfillment']
+        batch_model = self.env['csa.drop.site.batch']
+        entitlement_model = self.env['csa.entitlement']
         for distribution in self:
             pending_entitlements = entitlement_model.search_count([
-                ("distribution_id", "=", distribution.id),
-                ("state", "not in", ["delivered", "cancelled"]),
+                ('distribution_id', '=', distribution.id),
+                ('state', 'not in', ['delivered', 'cancelled', 'skipped', 'donation_intent']),
+            ])
+            invalid_non_stock_fulfillments = fulfillment_model.search_count([
+                ('allocation_id.distribution_id', '=', distribution.id),
+                ('entitlement_id.state', 'in', ['skipped', 'donation_intent']),
             ])
             unreconciled_fulfillments = fulfillment_model.search_count([
-                ("allocation_id.distribution_id", "=", distribution.id),
-                ("custody_state", "not in", ["member_handed_off", "cancelled"]),
+                ('allocation_id.distribution_id', '=', distribution.id),
+                ('custody_state', 'not in', ['member_handed_off', 'cancelled']),
             ])
-            batches = batch_model.search([("allocation_id.distribution_id", "=", distribution.id)])
+            batches = batch_model.search([('allocation_id.distribution_id', '=', distribution.id)])
             if (
                 pending_entitlements
+                or invalid_non_stock_fulfillments
                 or unreconciled_fulfillments
                 or not batches
-                or any(batch.reconciliation_state != "reconciled" for batch in batches)
+                or any(batch.reconciliation_state != 'reconciled' for batch in batches)
             ):
-                raise ValidationError(_("Every fulfillment must be reconciled before distribution completion."))
+                raise ValidationError(_('Every fulfillment must be reconciled before distribution completion.'))
         return super().action_complete()
 
 
@@ -760,23 +765,34 @@ class CsaStockCustodyEvent(models.Model):
         raise AccessError(_("CSA custody events are immutable."))
 
     @api.model
+    def _create_authorized_evidence(self, values):
+        # Private creation seam; public create() stays denied.
+        elevated = self.sudo()
+        return super(CsaStockCustodyEvent, elevated).create([values])
+
+    def _write_authorized_evidence(self, values):
+        # Private link seam used only while recording a linked correction.
+        elevated = self.sudo()
+        return super(CsaStockCustodyEvent, elevated).write(values)
+
+    @api.model
     def _create_from_custody_transition(self, fulfillment, event_type, next_state):
         batch = fulfillment._batch_for_custody()
         operation_key = fulfillment._operation_key(event_type)
-        existing = self.sudo().search([("operation_key", "=", operation_key)], limit=1)
+        existing = self.sudo().search([('operation_key', '=', operation_key)], limit=1)
         if existing:
             if existing.fulfillment_id != fulfillment or existing.event_type != event_type:
-                raise ValidationError(_("Custody operation key conflicts with existing evidence."))
+                raise ValidationError(_('Custody operation key conflicts with existing evidence.'))
             return existing
-        return super(CsaStockCustodyEvent, self.sudo()).create([{
-            "fulfillment_id": fulfillment.id,
-            "batch_id": batch.id,
-            "event_type": event_type,
-            "manifest_revision": batch.manifest_revision,
-            "operation_key": operation_key,
-            "recorded_by_id": self.env.user.id,
-            "recorded_at": fields.Datetime.now(),
-        }])
+        return self._create_authorized_evidence({
+            'fulfillment_id': fulfillment.id,
+            'batch_id': batch.id,
+            'event_type': event_type,
+            'manifest_revision': batch.manifest_revision,
+            'operation_key': operation_key,
+            'recorded_by_id': self.env.user.id,
+            'recorded_at': fields.Datetime.now(),
+        })
 
 
 class CsaDropSiteBatch(models.Model):

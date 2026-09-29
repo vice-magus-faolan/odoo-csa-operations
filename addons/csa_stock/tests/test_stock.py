@@ -590,3 +590,33 @@ class TestCsaStock(TransactionCase):
             ("fulfillment_id", "=", fulfillment.id),
             ("event_type", "=", "packed"),
         ]))
+
+    def test_missed_pickup_is_idempotent_and_correctable_without_delivery(self):
+        self._add_stock(self.carrot, self.carrot_lot, 4)
+        allocation = self._approved_allocation([
+            (self.carrot, self.carrot_lot, self.plan_a, 2),
+        ])
+        self._as_manager(allocation).action_generate_stock_fulfillment()
+        fulfillment = self._fulfillments(allocation)[:1]
+        manager_fulfillment = self._as_manager(fulfillment)
+        manager_fulfillment.action_record_packed()
+        manager_fulfillment.action_record_dispatched()
+        manager_fulfillment.action_record_site_received()
+
+        missed = manager_fulfillment.action_record_missed()
+        repeated = manager_fulfillment.action_record_missed()
+        self.assertEqual(missed, repeated)
+        self.assertEqual(fulfillment.custody_state, 'missed')
+        self.assertEqual(fulfillment.entitlement_id.state, 'scheduled')
+        self.assertEqual(fulfillment.picking_id.state, 'assigned')
+        batch = self.env['csa.drop.site.batch'].search([
+            ('allocation_id', '=', allocation.id),
+            ('drop_site_id', '=', fulfillment.drop_site_id.id),
+        ])
+        with self.assertRaises(ValidationError):
+            self._as_manager(batch).action_reconcile()
+
+        corrected = manager_fulfillment.action_correct_missed('member_present')
+        self.assertEqual(fulfillment.custody_state, 'site_received')
+        self.assertEqual(corrected.reverses_event_id, missed)
+        self.assertEqual(missed.reversed_by_id, corrected)

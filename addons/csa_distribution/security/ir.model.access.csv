@@ -4,3 +4,5 @@ access_csa_distribution_manager,csa.distribution manager,model_csa_distribution,
 access_csa_entitlement_user,csa.entitlement user,model_csa_entitlement,csa_core.group_csa_user,1,0,0,0
 access_csa_entitlement_manager,csa.entitlement manager,model_csa_entitlement,csa_core.group_csa_manager,1,1,1,0
 access_csa_drop_site_override_audit_manager,csa.drop.site.override.audit manager,model_csa_drop_site_override_audit,csa_core.group_csa_manager,1,0,0,0
+access_csa_entitlement_operator_event_manager,csa.entitlement.operator.event manager,model_csa_entitlement_operator_event,csa_core.group_csa_manager,1,0,0,0
+access_csa_entitlement_disposition_wizard_manager,csa.entitlement.disposition.wizard manager,model_csa_entitlement_disposition_wizard,csa_core.group_csa_manager,1,1,1,1

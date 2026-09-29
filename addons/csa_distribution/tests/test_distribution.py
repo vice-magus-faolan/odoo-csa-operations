@@ -150,7 +150,7 @@ class TestCsaDistribution(TransactionCase):
                 "drop_site_id": other_site.id,
             }])
 
-        self.membership.action_cancel()
+        self._as_manager(self.membership).action_cancel()
         with self.assertRaises(ValidationError):
             self.env["csa.entitlement"]._create_from_membership_generation([{
                 "membership_id": self.membership.id,
@@ -312,7 +312,57 @@ class TestCsaDistribution(TransactionCase):
             ("distribution_id", "=", self.second_distribution.id),
         ])
         delivered.action_mark_ready()
-        delivered.action_mark_delivered()
-        self.membership.action_cancel()
+        delivered._write_authorized({"state": "delivered"})
+        self._as_manager(self.membership).action_cancel()
         self.assertEqual(delivered.state, "delivered")
         self.assertEqual(pending.state, "cancelled")
+
+    def test_manager_skip_is_append_only_idempotent_and_excludes_allocation(self):
+        self.membership._generate_entitlements()
+        entitlement = self.env["csa.entitlement"].search([
+            ("membership_id", "=", self.membership.id),
+            ("distribution_id", "=", self.first_distribution.id),
+        ])
+        manager_entitlement = self._as_manager(entitlement)
+
+        first_event = manager_entitlement.action_accept_skip("member_request", "Out of town")
+        repeated_event = manager_entitlement.action_accept_skip("member_request", "Out of town")
+
+        self.assertEqual(first_event, repeated_event)
+        self.assertEqual(entitlement.state, "skipped")
+        self.assertFalse(self.env["csa.entitlement"].search([
+            ("id", "=", entitlement.id),
+            ("state", "in", ["scheduled", "ready"]),
+        ]))
+        with self.assertRaises(AccessError):
+            self._as_manager(entitlement).write({"state": "skipped"})
+        with self.assertRaises(AccessError):
+            self._as_manager(self.env["csa.entitlement.operator.event"]).create({})
+
+    def test_skip_is_rejected_after_member_lock_or_fulfillment(self):
+        self.membership._generate_entitlements()
+        entitlement = self.env["csa.entitlement"].search([
+            ("membership_id", "=", self.membership.id),
+            ("distribution_id", "=", self.first_distribution.id),
+        ])
+        self._as_manager(self.first_distribution).action_lock_members()
+        with self.assertRaises(ValidationError):
+            self._as_manager(entitlement).action_accept_skip("member_request", "Too late")
+
+    def test_disposition_reversal_and_conflicting_retry_fail_closed(self):
+        self.membership._generate_entitlements()
+        entitlement = self.env['csa.entitlement'].search([
+            ('membership_id', '=', self.membership.id),
+            ('distribution_id', '=', self.first_distribution.id),
+        ])
+        manager_entitlement = self._as_manager(entitlement)
+        skipped = manager_entitlement.action_accept_skip('member_request', 'Out of town')
+        with self.assertRaises(ValidationError):
+            manager_entitlement.action_accept_skip('farm_decision', 'Different evidence')
+        reversal = manager_entitlement.action_reverse_disposition('request_withdrawn')
+        self.assertEqual(entitlement.state, 'scheduled')
+        self.assertEqual(reversal.reverses_event_id, skipped)
+        self.assertEqual(skipped.reversed_by_id, reversal)
+        donation = manager_entitlement.action_accept_donation_intent('farm_decision')
+        self.assertEqual(entitlement.state, 'donation_intent')
+        self.assertEqual(donation.event_type, 'donation_intent_accepted')

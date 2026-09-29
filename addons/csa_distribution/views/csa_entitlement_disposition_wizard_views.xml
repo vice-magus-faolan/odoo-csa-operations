@@ -1,0 +1,20 @@
+<odoo>
+    <record id='view_csa_entitlement_disposition_wizard_form' model='ir.ui.view'>
+        <field name='name'>csa.entitlement.disposition.wizard.form</field>
+        <field name='model'>csa.entitlement.disposition.wizard</field>
+        <field name='arch' type='xml'>
+            <form string='Record Entitlement Disposition' create='0' delete='0'>
+                <group>
+                    <field name='entitlement_id'/>
+                    <field name='operation'/>
+                    <field name='reason_code'/>
+                    <field name='reason_note'/>
+                </group>
+                <footer>
+                    <button name='action_confirm' type='object' string='Confirm' class='btn-primary'/>
+                    <button string='Cancel' special='cancel'/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>
