@@ -43,12 +43,7 @@ services:
     cpus: 1.5
     shm_size: 256m
     init: true
-    healthcheck:
-      test: [CMD-SHELL, "python3 -c \"from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8069/web/login', timeout=5).status == 200\""]
-      interval: 5s
-      timeout: 10s
-      retries: 36
-      start_period: 10s
+
 volumes:
   postgres-data:
   odoo-data:

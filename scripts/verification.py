@@ -255,7 +255,7 @@ class Verifier:
             command += ["--env", key + "=" + value]
         command += ["odoo"]
         if shell:
-            command += ["shell"]
+            command += ["odoo", "shell"]
         command += ["--addons-path=" + ADDONS_PATH, "--http-interface=127.0.0.1", "--workers=0", "--max-cron-threads=0", "--limit-time-real=1200", "--limit-time-cpu=1200", "-d", database] + args
         self.containers.append(container)
         output = self.compose_run(name + "-launch", command, input_text)
@@ -329,6 +329,11 @@ class Verifier:
         originals = list(ORIGINAL_DEPENDENCIES)
         self.odoo("baseline-install", database, ["--init=" + ",".join(originals), "--without-demo=True", "--stop-after-init"])
         self.installed("baseline", database, originals)
+        baseline_discovery = marker(self.shell("baseline-discovery", database, "test_discovery.py", {"CSA_DISCOVERY_MODULES": ",".join(originals)}, originals), "CSA_DISCOVERY_JSON=")
+        baseline_cases = set(sum(baseline_discovery["selected"].values(), []))
+        if not baseline_cases or not baseline_cases.issubset(self.checks["install-six"]["results"]["passed"]):
+            raise ValueError("Candidate omitted original named baseline coverage")
+        (self.artifacts / "baseline-discovery.json").write_text(json.dumps(baseline_discovery, indent=2))
         before = marker(self.shell("baseline-fixture", database, "upgrade_fixture.py", {"CSA_FIXTURE_PHASE": "create"}), "CSA_FIXTURE_JSON=")
         (self.artifacts / "baseline-fixture.json").write_text(json.dumps(before, indent=2))
         # Each one-off process has exited before source is changed. No live mounted
@@ -354,6 +359,7 @@ class Verifier:
         override = self.artifacts / "compose.app.json"
         override.write_text(json.dumps({"services": {"odoo": {
             "ports": ["127.0.0.1:8089:8069"],
+            "healthcheck": {"test": ["CMD-SHELL", "python3 -c \"from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8069/web/login', timeout=5).status == 200\""], "interval": "5s", "timeout": "10s", "retries": 36, "start_period": "10s"},
             "command": ["--addons-path=" + ADDONS_PATH, "--http-interface=0.0.0.0", "--workers=0", "--max-cron-threads=0", "-d", database, "--db-filter=^" + database + "$"],
         }}}))
         compose = self.compose + ["--file", str(override)]
