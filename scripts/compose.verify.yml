@@ -22,7 +22,7 @@ services:
       PORT: "5432"
       USER: odoo
       PASSWORD: csa-isolated-fixture-only
-      CHROME_BIN: /usr/bin/chromium
+      CHROME_BIN: /usr/bin/google-chrome
       ODOO_TEST_FAILURE_RETRIES: "0"
     group_add: ["1002"]
     volumes:

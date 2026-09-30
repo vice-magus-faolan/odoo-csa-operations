@@ -21,7 +21,7 @@ def source_hash(root):
 
 def browser_probe():
     chrome = subprocess.Popen([
-        "/usr/bin/chromium", "--headless", "--no-sandbox", "--disable-dev-shm-usage",
+        "/usr/bin/google-chrome", "--headless", "--no-sandbox", "--disable-dev-shm-usage",
         "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=9222",
         "--remote-allow-origins=http://localhost", "about:blank",
     ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -62,7 +62,8 @@ print("CSA_PROBE_JSON=" + json.dumps({
     "uid": os.getuid(), "gid": os.getgid(), "groups": os.getgroups(),
     "source_sha256": source_hash(root), "odoo_version": odoo.release.version,
     "framework_sha256": {name: hashlib.sha256((framework / name).read_bytes()).hexdigest() for name in files},
-    "chrome_version": subprocess.check_output(["/usr/bin/chromium", "--version"], text=True).strip(),
+    "chrome_version": subprocess.check_output(["/usr/bin/google-chrome", "--version"], text=True).strip(),
+    "chrome_package_sha256": Path("/usr/local/share/csa-test/chrome-package.sha256").read_text().split()[0],
     "websocket_version": websocket.__version__, "browser_signal": browser_probe(),
     "utc_epoch": time.time(),
 }, sort_keys=True))

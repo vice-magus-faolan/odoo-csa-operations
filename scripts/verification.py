@@ -185,7 +185,8 @@ class Verifier:
             self.require_retained_project()
         self.build_image()
         self.env["CSA_TEST_IMAGE"] = self.image
-        config = json.loads(self.compose_run("compose-config", ["config", "--format", "json"]))
+        config = json.loads(subprocess.check_output(self.compose + ["config", "--format", "json"], cwd=self.root, env=self.env, text=True))
+        (self.artifacts / "compose-volumes.json").write_text(json.dumps(config["volumes"], indent=2))
         for volume in config["volumes"].values():
             if volume.get("external") or not volume["name"].startswith(self.project + "_"):
                 raise ValueError("Shared/legacy volume in test config")
