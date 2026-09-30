@@ -1,0 +1,54 @@
+# Separate from deployment Compose. Every caller must provide explicit -p.
+services:
+  db:
+    image: postgres@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: csa-isolated-fixture-only
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U odoo -d postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    mem_limit: 768m
+    cpus: 0.75
+  odoo:
+    image: ${CSA_TEST_IMAGE:?The verifier supplies an immutable test image ID}
+    environment:
+      HOST: db
+      PORT: "5432"
+      USER: odoo
+      PASSWORD: csa-isolated-fixture-only
+      CHROME_BIN: /usr/bin/chromium
+      ODOO_TEST_FAILURE_RETRIES: "0"
+    group_add: ["1002"]
+    volumes:
+      - type: bind
+        source: ${CSA_TEST_SOURCE:?The verifier supplies a verified source}
+        target: /mnt/extra-addons
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${CSA_TEST_SCRIPTS:?The verifier supplies frozen harness scripts}
+        target: /mnt/verify
+        read_only: true
+        bind:
+          create_host_path: false
+      - odoo-data:/var/lib/odoo
+    mem_limit: 2g
+    cpus: 1.5
+    shm_size: 256m
+    init: true
+    healthcheck:
+      test: [CMD-SHELL, "python3 -c \"from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8069/web/login', timeout=5).status == 200\""]
+      interval: 5s
+      timeout: 10s
+      retries: 36
+      start_period: 10s
+volumes:
+  postgres-data:
+  odoo-data:

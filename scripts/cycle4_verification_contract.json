@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "stage": "preparation",
+  "baseline": "840c5234064c6f815f67fc0eff71fd1cce1f854f",
+  "requirements": [
+    {"requirement_id": "PREP-01", "checks": [
+      {"kind": "command", "id": "structure", "evidence_output": "dependencies.log"},
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalScaffold", "method": "test_scaffold_installation_and_optional_boundary", "test_id": "odoo.addons.csa_portal.tests.test_scaffold.TestCsaPortalScaffold.test_scaffold_installation_and_optional_boundary", "phase": "post_install"}
+    ]},
+    {"requirement_id": "PREP-02", "checks": [{"kind": "command", "id": "install-six", "evidence_output": "install-six.json"}]},
+    {"requirement_id": "PREP-03", "checks": [{"kind": "command", "id": "optional-five", "evidence_output": "optional-five.json"}]},
+    {"requirement_id": "PREP-04", "checks": [{"kind": "isolated_harness", "id": "runtime", "evidence_output": "runtime-probe.log"}]},
+    {"requirement_id": "PREP-05", "checks": [{"kind": "command", "id": "negative", "evidence_output": "negative.log"}, {"kind": "command", "id": "install-six", "evidence_output": "install-six.json"}]},
+    {"requirement_id": "PREP-06", "checks": [{"kind": "isolated_harness", "id": "upgrade", "evidence_output": "upgrade.json"}, {"kind": "command", "id": "upgrade-tests", "evidence_output": "upgrade-tests.json"}]},
+    {"requirement_id": "PREP-07", "checks": [{"kind": "command", "id": "structure", "evidence_output": "dependencies.log"}]},
+    {"requirement_id": "PREP-08", "checks": [{"kind": "command", "id": "recovery", "evidence_output": "stopped-state.log"}]}
+  ],
+  "review_contract": "PREP-07 runtime checks do not self-approve: independent native exact-SHA Gilfoyle approval remains required before downstream work.",
+  "business_claims_excluded": ["member_reads", "member_actions", "member_business_browser", "farm_activation", "customer_outcome"]
+}
