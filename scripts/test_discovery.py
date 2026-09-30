@@ -7,6 +7,7 @@ from odoo.tests.tag_selector import TagsSelector
 from odoo.tools import config
 
 modules = os.environ["CSA_DISCOVERY_MODULES"].split(",")
+config["test_tags"] = os.environ["CSA_DISCOVERY_TAGS"]
 imported = []
 selected = {"at_install": [], "post_install": []}
 config_tags = TagsSelector(config["test_tags"])

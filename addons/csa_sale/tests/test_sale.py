@@ -2,9 +2,11 @@ from datetime import date, timedelta
 
 from odoo import SUPERUSER_ID
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
 
+@tagged("post_install", "-at_install")
 class TestCsaSale(TransactionCase):
     def setUp(self):
         super().setUp()

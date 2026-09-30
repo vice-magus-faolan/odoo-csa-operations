@@ -1,9 +1,11 @@
 from datetime import date
 
 from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
 
+@tagged("post_install", "-at_install")
 class TestCsaStock(TransactionCase):
     def setUp(self):
         super().setUp()
@@ -228,8 +230,12 @@ class TestCsaStock(TransactionCase):
             self._as_manager(allocation).action_generate_stock_fulfillment()
 
         self.assertFalse(self._fulfillments(allocation))
-        self.assertFalse(self.env["csa.stock.reservation"].search([]))
-        self.assertFalse(self.env["csa.stock.shortage"].search([]))
+        self.assertFalse(self.env["csa.stock.reservation"].search([
+            ("allocation_line_id.allocation_id", "=", allocation.id),
+        ]))
+        self.assertFalse(self.env["csa.stock.shortage"].search([
+            ("allocation_line_id.allocation_id", "=", allocation.id),
+        ]))
         self.assertEqual(allocation.state, "approved")
         self.assertEqual(self.distribution.state, "member_locked")
 

@@ -1,4 +1,5 @@
 import copy
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -6,7 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_modules import ORIGINAL_DEPENDENCIES, PORTAL_DEPENDENCIES, approved_modules, check_manifest
-from verification import assert_mounts, database_identifier, require_new_database, test_results
+from verification import Verifier, assert_mounts, database_identifier, require_new_database, test_results
 
 
 class TestVerifierGuards(unittest.TestCase):
@@ -80,6 +81,51 @@ class TestVerifierGuards(unittest.TestCase):
         discovery["selected"]["post_install"] = ["odoo.addons.csa_portal.tests.test_scaffold.Missing.test_missing"]
         with self.assertRaises(ValueError):
             test_results(self.log, discovery)
+
+    def test_missing_mapping_evidence_rejected(self):
+        verifier = Verifier.__new__(Verifier)
+        verifier.artifacts = self.root
+        verifier.checks = {"probe": {"passed": True, "evidence_output": "probe.log"}}
+        check = {"id": "probe", "kind": "command", "evidence_output": "probe.log"}
+        with self.assertRaises(ValueError):
+            verifier.validate_check(check)
+        (self.root / "probe.log").write_text("synthetic guard fixture")
+        verifier.validate_check(check)
+        verifier.checks["probe"]["passed"] = False
+        with self.assertRaises(ValueError):
+            verifier.validate_check(check)
+
+    def test_unmapped_stage_requirement_rejected(self):
+        verifier = Verifier.__new__(Verifier)
+        verifier.root = self.root
+        verifier.five = False
+        (self.root / "scripts").mkdir()
+        from verification import BASELINE
+        (self.root / "scripts/cycle4_verification_contract.json").write_text(json.dumps({
+            "schema_version": 1, "stage": "preparation", "baseline": BASELINE, "requirements": [],
+        }))
+        (self.root / "scripts/cycle4_acceptance_contract.json").write_text(json.dumps({
+            "requirements": [{"id": "PREP-01", "first_stage": "preparation"}],
+        }))
+        with self.assertRaises(ValueError):
+            verifier.validate_mapping()
+
+    def test_wrong_database_scope_and_bounds_rejected(self):
+        verifier = Verifier.__new__(Verifier)
+        verifier.project = "isolated"
+        info = {"Config": {"Labels": {"com.docker.compose.project": "isolated", "com.docker.compose.service": "db"}},
+                "State": {"Health": {"Status": "healthy"}},
+                "HostConfig": {"Memory": 768 * 1024 ** 2, "NanoCpus": 750000000, "PortBindings": {}},
+                "Mounts": [{"Type": "volume", "Name": "isolated_postgres-data"}]}
+        verifier.validate_database_container(info)
+        for key, value in (("PortBindings", {"5432/tcp": [{}]}), ("Memory", 0), ("NanoCpus", 0)):
+            bad = copy.deepcopy(info)
+            bad["HostConfig"][key] = value
+            with self.assertRaises(ValueError):
+                verifier.validate_database_container(bad)
+        info["Mounts"][0]["Name"] = "odoo-csa-cycle1_postgres-data"
+        with self.assertRaises(ValueError):
+            verifier.validate_database_container(info)
 
     def test_mount_project_and_readonly_guards(self):
         info = {"Config": {"Labels": {"com.docker.compose.project": "isolated", "com.docker.compose.service": "odoo"}},

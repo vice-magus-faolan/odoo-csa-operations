@@ -204,10 +204,22 @@ class Verifier:
         self.compose_run("db-start", ["up", "--detach", "--wait", "--wait-timeout", "180", "db"])
         self.db_id = self.compose_run("db-id", ["ps", "-q", "db"]).strip()
         db = self.inspect("db-identity", self.db_id)
-        if db["State"]["Health"]["Status"] != "healthy" or db["HostConfig"]["PortBindings"]:
-            raise ValueError("Database health/network identity mismatch")
+        self.validate_database_container(db)
         self.sql("database-list", "postgres", "SELECT datname FROM pg_database ORDER BY datname")
         self.checks["runtime"] = {"passed": False}
+
+    def validate_database_container(self, info):
+        labels = info["Config"]["Labels"]
+        host = info["HostConfig"]
+        if labels.get("com.docker.compose.project") != self.project or labels.get("com.docker.compose.service") != "db":
+            raise ValueError("Wrong database project/service")
+        if info["State"]["Health"]["Status"] != "healthy" or host["PortBindings"]:
+            raise ValueError("Database health/network identity mismatch")
+        if host["Memory"] != 768 * 1024 ** 2 or host["NanoCpus"] != 750000000:
+            raise ValueError("Missing database resource bounds")
+        volumes = [item["Name"] for item in info["Mounts"] if item["Type"] == "volume"]
+        if volumes != [self.project + "_postgres-data"]:
+            raise ValueError("Unexpected database volume")
 
     def existing_service_identity(self):
         ids = subprocess.check_output(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=odoo-csa-cycle1"], text=True).split()
@@ -286,7 +298,7 @@ class Verifier:
     def shell(self, name, database, script, variables=None, modules=None):
         command = f"exec(compile(open('/mnt/verify/{script}').read(), '{script}', 'exec'))\n"
         tags = ",".join("/" + module for module in (modules or self.modules))
-        return self.odoo(name, database, ["--no-http", "--test-tags=" + tags], variables, command, shell=True)
+        return self.odoo(name, database, ["--no-http"], {**(variables or {}), "CSA_DISCOVERY_TAGS": tags}, command, shell=True)
 
     def installed(self, name, database, modules):
         rows = self.sql(name + "-modules", database, "SELECT name || ':' || state FROM ir_module_module WHERE name LIKE 'csa_%' ORDER BY name").splitlines()
@@ -409,6 +421,9 @@ class Verifier:
         result = self.checks.get(check["id"])
         if not result or not result["passed"] or result["evidence_output"] != check["evidence_output"]:
             raise ValueError(f"Missing/failed required evidence {check}")
+        path = self.artifacts / check["evidence_output"]
+        if path.parent != self.artifacts or not path.is_file() or not path.stat().st_size:
+            raise ValueError("Missing/empty/escaping evidence artifact")
         if check["kind"] not in {"odoo_test", "browser_test", "isolated_harness", "command"}:
             raise ValueError("Unknown requirement check kind")
         if check["kind"] in {"odoo_test", "browser_test"}:

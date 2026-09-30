@@ -1,9 +1,11 @@
 from datetime import date
 
 from odoo.exceptions import ValidationError
+from odoo.tests import tagged
 from odoo.tests.common import TransactionCase
 
 
+@tagged("post_install", "-at_install")
 class TestCsaAllocation(TransactionCase):
     def setUp(self):
         super().setUp()

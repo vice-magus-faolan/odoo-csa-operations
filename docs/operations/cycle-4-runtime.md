@@ -91,6 +91,19 @@ separately. Original baseline coverage is preserved. Command/harness evidence is
 not counted as Odoo methods. Gilfoyle exact-SHA approval is a separate native
 lifecycle fact, never something the verifier self-awards.
 
+The original 45 named methods are unchanged in identity and now explicitly run
+post-install against the complete native adapter registry, including upgrades.
+Passing `--test-tags` to Odoo shell implicitly enables tests during partial
+registry load; discovery/fixture shells therefore set selector metadata only
+AFTER loading a normal registry, and never use that CLI switch. The wrong-lot
+rollback assertion is scoped to its allocation so retained unrelated fixture
+reservations/shortages are not falsely treated as new effects.
+
+The dependency-free complexity check conservatively counts branches, Boolean
+operators and comprehensions in preparation functions. Warnings at 10–14 are
+guard/audit assembly with focused negative coverage; none exceeds 15. It is not
+an OCA lint/conformity claim. Existing non-preparation functions are not refactored.
+
 ## True upgrade, not a fresh-candidate update
 
 Canonical gate archives EXACT baseline Git addons, hashes the archive/tree and

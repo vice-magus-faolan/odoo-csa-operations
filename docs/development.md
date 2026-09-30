@@ -1,8 +1,10 @@
-# Cycle 1 remote development environment
+# Development and canonical verification
 
-This repository's Odoo runtime is confined to the remote task worktree. It is not a production deployment.
+The current approved environment and exact start/stop/recovery contract are in
+[`operations/cycle-4-runtime.md`](operations/cycle-4-runtime.md). This is not a
+production deployment. Use the canonical verifier, not the legacy Compose project.
 
-## Resource and network boundary
+## Historical Cycle 1 resource identity (read-only)
 
 `docker-compose.yml` limits PostgreSQL to 0.75 CPU / 768 MiB and Odoo to 1.5 CPU / 1 GiB. Plan for at least 2.25 CPU and 1.75 GiB of available Docker capacity, plus image-pull and volume overhead.
 
@@ -10,22 +12,9 @@ PostgreSQL has no host port. Odoo binds only a Compose-resolved localhost port; 
 
 The Odoo process receives the remote worktree's project group as a supplementary group so it can read the bind-mounted add-ons without running as root. The default `ODOO_ADDONS_GID=1002` matches the designated host; if that group changes, set the value to `stat -c %g addons` before startup.
 
-## Startup
-
-Run these commands from the isolated remote worktree:
-
-```bash
-cp .env.example .env
-# Change only development-local values. Never commit .env or real credentials.
-docker compose pull
-docker compose up --detach --wait --wait-timeout 180
-docker compose ps
-odoo_endpoint="$(docker compose port odoo 8069)"
-curl --fail --show-error "http://${odoo_endpoint}/web/database/selector" >/dev/null
-```
-
-The development credentials in `.env.example` are deliberately non-production defaults, not a secret-management mechanism.
-Odoo initializes its `base` module in the configured `POSTGRES_DB` so a fresh stack has an application-ready database; the CSA install proof uses a separate `VERIFY_DATABASE`.
+The long-running Cycle 1 UI has a retired source mount. Healthy database-selector
+output does not prove current CSA addons. Do not restart, rebind, recreate or use
+it as candidate application evidence. Its retained data and volumes are protected.
 
 ## Verification and retention
 
@@ -34,21 +23,19 @@ Odoo initializes its `base` module in the configured `POSTGRES_DB` so a fresh st
 ./scripts/verify_stack.sh
 ```
 
-`verify_stack.sh` fails closed if its isolated `csa_cycle1_verify` database already exists. It never silently removes a database or volume. Retain that database as verification evidence. For a deliberate repeat without deletion, use a distinct explicit database name, for example `VERIFY_DATABASE=csa_cycle1_verify_retry ./scripts/verify_stack.sh`.
+Both commands now run the isolated full stage gate: fresh six/five installs/tests,
+actual named discovery, runtime/browser prerequisite checks and genuine persisted
+baseline-to-candidate update. `verify_stack.sh` additionally checks the approved
+temporary 127.0.0.1:8089 application and stops it before returning. No deployment
+policy change or legacy service ownership is implied.
 
-The script prints each running service's image reference, immutable local image ID, and registry digest when Docker has one. Save that output in the task handoff.
+Use new unique databases on every repeat; retained DB reuse rejects. Save the
+reported exact-SHA `artifacts/cycle4/<id>/report.json` and accompanying logs.
 
 ## Teardown and recovery
 
-```bash
-# Stop containers while retaining named volumes and the verification database.
-docker compose down
-
-# Recover the retained environment.
-docker compose up --detach --wait --wait-timeout 180
-
-# Destructive reset: only after deciding retained data is disposable.
-docker compose down --volumes
-```
-
-If startup fails, inspect `docker compose ps` and `docker compose logs --tail=200 db odoo`, correct the cause, then run `docker compose up --detach --wait` again. Do not use `down --volumes` as routine recovery.
+The verifier stops only its new named test project, preserving databases, volumes,
+logs and stopped containers. Rerun either verifier to recover on fresh DBs after
+checking its stopped owner/path identity. No database/volume/branch deletion,
+destructive reset, orphan removal or legacy Compose command is routine recovery.
+If retained evidence exhausts capacity, request an operator retention decision.

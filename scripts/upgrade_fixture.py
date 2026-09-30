@@ -111,7 +111,7 @@ def create_fixture(env):
             "season_id": season.id, "distribution_date": today + timedelta(days=offset * 7),
         })
     dates.with_user(manager).action_open()
-    share = env["product.template"].create({"name": "Synthetic enrollment", "csa_share_plan_id": plan.id})
+    share = env["product.template"].create({"name": "Synthetic enrollment", "company_id": company.id, "csa_share_plan_id": plan.id})
     members = env["csa.membership"]
     for index in range(3):
         partner = env["res.partner"].create({"name": f"SYNTHETIC member {index}"})
