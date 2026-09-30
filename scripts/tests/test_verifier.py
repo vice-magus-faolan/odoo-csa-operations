@@ -1,13 +1,16 @@
 import copy
+from datetime import date
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import MagicMock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_modules import ORIGINAL_DEPENDENCIES, PORTAL_DEPENDENCIES, approved_modules, check_manifest
 from verification import Verifier, assert_mounts, database_identifier, require_new_database, test_results
+from upgrade_fixture import snapshot
 
 
 class TestVerifierGuards(unittest.TestCase):
@@ -64,6 +67,17 @@ class TestVerifierGuards(unittest.TestCase):
 
     def test_actual_named_log_and_discovery_agree(self):
         self.assertEqual(test_results(self.log, self.discovery)["passed"], [self.test_id])
+
+    def test_snapshot_matches_its_json_roundtrip_without_dropping_values(self):
+        env = MagicMock()
+        env.registry = []
+        records = env.__getitem__.return_value.with_context.return_value.search.return_value
+        records.read.return_value = [{"id": 7, "partner_id": (3, "Fixture"), "date": date(2026, 9, 30)}]
+        result = snapshot(env, {"fixture": ["id", "partner_id", "date"]})
+        self.assertEqual(result, json.loads(json.dumps(result)))
+        self.assertEqual(result["data"]["fixture"][0]["partner_id"], [3, "Fixture"])
+        records.read.return_value[0]["id"] = 8
+        self.assertNotEqual(snapshot(env, result["fields"])["sha256"], result["sha256"])
 
     def test_zero_and_missing_results_rejected(self):
         for log in ("", "0 failed, 0 error(s) of 0 tests", self.log.splitlines()[0]):

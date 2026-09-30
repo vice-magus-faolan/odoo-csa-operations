@@ -41,7 +41,9 @@ def snapshot(env, field_contract=None):
         contracts.update(NATIVE_FIELDS)
     data = {name: domain_records(env, name).read(fields) for name, fields in contracts.items()}
     encoded = json.dumps(data, sort_keys=True, default=str, separators=(",", ":"))
-    return {"fields": contracts, "data": data, "sha256": hashlib.sha256(encoded.encode()).hexdigest()}
+    # ORM relational reads use tuples/date objects; emitted JSON uses lists/strings.
+    # Compare the identical canonical representation, without dropping any fields.
+    return {"fields": contracts, "data": json.loads(encoded), "sha256": hashlib.sha256(encoded.encode()).hexdigest()}
 
 
 def stock_fixture(env, distribution, plan, product, lot, manager, quantity, mode):
@@ -169,7 +171,9 @@ def compare_fixture(env):
           "records": sum(len(rows) for rows in current["data"].values())})
 
 
-if os.environ["CSA_FIXTURE_PHASE"] == "create":
-    create_fixture(env)
-else:
-    compare_fixture(env)
+shell_env = globals().get("env")  # Odoo shell injection; imports permit offline guards.
+if shell_env is not None:
+    if os.environ["CSA_FIXTURE_PHASE"] == "create":
+        create_fixture(shell_env)
+    else:
+        compare_fixture(shell_env)
