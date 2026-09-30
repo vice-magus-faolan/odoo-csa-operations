@@ -1,5 +1,6 @@
 """Read-only source/image/browser preflight, inside the isolated test container."""
 import hashlib
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -37,7 +38,7 @@ def browser_probe():
                 if time.monotonic() >= deadline or chrome.poll() is not None:
                     raise RuntimeError("Isolated Chrome did not become ready")
                 time.sleep(0.1)
-        with websocket.create_connection(target["webSocketDebuggerUrl"], origin="http://localhost", timeout=10) as ws:
+        with closing(websocket.create_connection(target["webSocketDebuggerUrl"], origin="http://localhost", timeout=10)) as ws:
             ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {
                 "expression": "document.body.textContent='CSA_PREFLIGHT_OK'; document.body.textContent",
                 "returnByValue": True,
