@@ -33,6 +33,14 @@ class TestCsaAllocation(TransactionCase):
             "name": "Carrots",
             "uom_id": self.product_uom.id,
         }).product_variant_id
+        # Keep allocation-only installs valid; stock extends availability with a lot.
+        self.availability_extra = {}
+        if "lot_id" in self.env["csa.harvest.availability.line"]._fields:
+            lot = self.env["stock.lot"].create({
+                "name": "Allocation fixture lot", "product_id": self.product.id,
+                "company_id": self.company.id,
+            })
+            self.availability_extra["lot_id"] = lot.id
         for index in range(3):
             membership = self.env["csa.membership"].create({
                 "partner_id": self.env["res.partner"].create({
@@ -63,6 +71,7 @@ class TestCsaAllocation(TransactionCase):
             "allocation_id": allocation.id,
             "product_id": self.product.id,
             "quantity": 6,
+            **self.availability_extra,
             "product_uom_id": self.product_uom.id,
         })
         line = self.env["csa.allocation.line"].create({
@@ -89,6 +98,7 @@ class TestCsaAllocation(TransactionCase):
             "allocation_id": allocation.id,
             "product_id": self.product.id,
             "quantity": 5,
+            **self.availability_extra,
             "product_uom_id": self.product_uom.id,
         })
         self.env["csa.allocation.line"].create({
@@ -110,12 +120,14 @@ class TestCsaAllocation(TransactionCase):
         manager_availability = self._as_manager(self.env["csa.harvest.availability.line"])
         manager_output = self._as_manager(self.env["csa.allocation.line"])
         availability = manager_availability.create({
+            **self.availability_extra,
             "allocation_id": allocation.id,
             "product_id": self.product.id,
             "quantity": 6,
             "product_uom_id": self.product_uom.id,
         })
         unused_availability = manager_availability.create({
+            **self.availability_extra,
             "allocation_id": allocation.id,
             "product_id": self.product.id,
             "quantity": 1,
