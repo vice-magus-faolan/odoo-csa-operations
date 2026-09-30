@@ -41,6 +41,10 @@ def check_manifest(module_root, dependencies):
         raise ValueError(f"{module_root.name}: invalid installability or author")
     if manifest.get("license") != "LGPL-3" or not manifest.get("version", "").startswith("19.0."):
         raise ValueError(f"{module_root.name}: expected Odoo 19 LGPL-3 manifest")
+    check_cross_imports(module_root, dependencies)
+
+
+def check_cross_imports(module_root, dependencies):
     for path in module_root.rglob("*.py"):
         tree = ast.parse(path.read_text(), filename=str(path))
         for node in ast.walk(tree):

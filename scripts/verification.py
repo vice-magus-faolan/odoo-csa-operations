@@ -149,7 +149,7 @@ class Verifier:
         (self.artifacts / (name + ".json")).write_text(json.dumps(safe, indent=2))
         return safe
 
-    def preflight(self):
+    def source_preflight(self):
         self.head = self.run("head", ["git", "rev-parse", "HEAD"]).strip()
         self.branch = self.run("branch", ["git", "branch", "--show-current"]).strip()
         if self.run("clean", ["git", "status", "--porcelain=v1"]).strip():
@@ -165,18 +165,28 @@ class Verifier:
         self.modules = list(approved_modules())
         if self.five:
             self.modules = list(ORIGINAL_DEPENDENCIES)
+
+    def static_preflight(self):
         self.run("diff", ["git", "diff", "--check"])
         self.run("structure", ["python3", "scripts/check_repo.py"])
         self.run("dependencies", ["python3", "scripts/check_modules.py"])
+        self.run("complexity", ["python3", "scripts/check_complexity.py"])
         for folder in ("addons", "scripts"):
             for path in (self.root / folder).rglob("*.py"):
                 compile(path.read_text(), str(path), "exec")
         self.run("negative", ["python3", "-m", "unittest", "discover", "-s", "scripts/tests", "-v"])
         self.checks["structure"] = {"passed": True, "evidence_output": "dependencies.log"}
         self.checks["negative"] = {"passed": True, "evidence_output": "negative.log"}
+
+    def capacity_preflight(self):
         available = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
         if int(available["MemAvailable"].split()[0]) < 4 * 1024 ** 2 or shutil.disk_usage(self.root).free < 10 * 1024 ** 3:
             raise ValueError("Insufficient capacity: require 4 GiB available RAM and 10 GiB disk")
+
+    def preflight(self):
+        self.source_preflight()
+        self.static_preflight()
+        self.capacity_preflight()
         self.legacy_before = self.existing_service_identity()
         collision = self.run("project-containers", ["docker", "ps", "-a", "--filter", f"label=com.docker.compose.project={self.project}", "--format", "{{.ID}}"])
         if collision.strip():
@@ -391,15 +401,20 @@ class Verifier:
             if not item["checks"]:
                 raise ValueError("Empty requirement mapping")
             for check in item["checks"]:
-                result = self.checks.get(check["id"])
-                if not result or not result["passed"] or result["evidence_output"] != check["evidence_output"]:
-                    raise ValueError(f"Missing/failed required evidence {check}")
-                if check["kind"] in {"odoo_test", "browser_test"}:
-                    identity = check["test_id"]
-                    if identity not in result["results"]["passed"] or identity not in result["results"]["selected"][check["phase"]]:
-                        raise ValueError(f"Required named test did not execute: {identity}")
+                self.validate_check(check)
             outcomes[item["requirement_id"]] = "executed_passed_review_separate"
         self.requirements = outcomes
+
+    def validate_check(self, check):
+        result = self.checks.get(check["id"])
+        if not result or not result["passed"] or result["evidence_output"] != check["evidence_output"]:
+            raise ValueError(f"Missing/failed required evidence {check}")
+        if check["kind"] not in {"odoo_test", "browser_test", "isolated_harness", "command"}:
+            raise ValueError("Unknown requirement check kind")
+        if check["kind"] in {"odoo_test", "browser_test"}:
+            identity = check["test_id"]
+            if identity not in result["results"]["passed"] or identity not in result["results"]["selected"][check["phase"]]:
+                raise ValueError(f"Required named test did not execute: {identity}")
 
     def stop(self):
         if not self.started:
