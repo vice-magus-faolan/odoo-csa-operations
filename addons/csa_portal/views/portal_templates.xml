@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="csa_home" inherit_id="portal.portal_my_home" name="CSA portal entry">
+        <xpath expr="//div[@id='portal_common_category']" position="inside">
+            <t t-if="csa_available" t-call="portal.portal_docs_entry">
+                <t t-set="title">CSA memberships</t>
+                <t t-set="text">Your generated commitments and read-only history. Counts are bounded window counts.</t>
+                <t t-set="url" t-value="'/my/csa'"/>
+                <t t-set="count" t-value="csa_window_count"/>
+                <t t-set="config_card" t-value="True"/>
+            </t>
+        </xpath>
+    </template>
+    <template id="csa_breadcrumbs" inherit_id="portal.portal_breadcrumbs" name="CSA breadcrumbs">
+        <xpath expr="//ol" position="inside">
+            <li t-if="page_name == 'csa'" class="breadcrumb-item"><a href="/my/csa">CSA memberships</a></li>
+        </xpath>
+    </template>
+    <template id="csa_membership_fields" name="Own membership fields">
+        <dl class="row csa-membership-fields">
+            <dt class="col-sm-3">Reference</dt><dd class="col-sm-9" t-out="membership['reference']"/>
+            <dt class="col-sm-3">Membership state</dt><dd class="col-sm-9" t-out="membership['state']"/>
+            <dt class="col-sm-3">Start date</dt><dd class="col-sm-9" t-out="membership['start_date']"/>
+            <dt class="col-sm-3">Season</dt><dd class="col-sm-9" t-out="membership['season_name']"/>
+            <dt class="col-sm-3">Season dates</dt><dd class="col-sm-9"><t t-out="membership['season_date_start']"/> – <t t-out="membership['season_date_end']"/></dd>
+            <dt class="col-sm-3">Share</dt><dd class="col-sm-9" t-out="membership['share_plan_name']"/>
+            <dt class="col-sm-3">Default site</dt><dd class="col-sm-9" t-out="membership['default_site_name']"/>
+        </dl>
+    </template>
+    <template id="csa_entitlement_fields" name="Own dated commitment fields">
+        <dl class="row csa-entitlement-fields">
+            <dt class="col-sm-3">Reference</dt><dd class="col-sm-9" t-out="entitlement['reference']"/>
+            <dt class="col-sm-3">Distribution date</dt><dd class="col-sm-9" t-out="entitlement['distribution_date']"/>
+            <dt class="col-sm-3">Distribution state</dt><dd class="col-sm-9" t-out="entitlement['distribution_state']"/>
+            <dt class="col-sm-3">Membership state</dt><dd class="col-sm-9" t-out="entitlement['membership_state']"/>
+            <dt class="col-sm-3">Season</dt><dd class="col-sm-9" t-out="entitlement['season_name']"/>
+            <dt class="col-sm-3">Share</dt><dd class="col-sm-9" t-out="entitlement['share_plan_name']"/>
+            <dt class="col-sm-3">Effective site</dt><dd class="col-sm-9" t-out="entitlement['effective_site_name']"/>
+            <dt class="col-sm-3">Entitlement state</dt><dd class="col-sm-9" t-out="entitlement['entitlement_state']"/>
+            <dt class="col-sm-3">Outcome</dt><dd class="col-sm-9" t-out="entitlement['outcome_label']"/>
+        </dl>
+        <p t-if="entitlement['distribution_state'] == 'draft'">Tentative date, not a guaranteed pickup.</p>
+        <p t-if="entitlement['membership_state'] != 'active' or entitlement['distribution_state'] in ('cancelled', 'completed') or entitlement['entitlement_state'] not in ('scheduled', 'ready') or entitlement['outcome_label'] == 'Missed pickup'">Read-only historical commitment, not an active pickup.</p>
+    </template>
+    <template id="csa_page" name="Member-owned CSA page">
+        <t t-call="portal.portal_layout">
+            <section id="csa-content">
+                <h1>CSA memberships</h1>
+                <p>Read-only information. Member changes are unavailable.</p>
+                <p>Pickup details are unavailable here; contact the farm through your existing guidance. Site names do not publish host contact or address details.</p>
+                <div t-if="memberships and not memberships['available']" class="alert alert-info">CSA information is unavailable for this account.</div>
+                <t t-if="membership" t-call="csa_portal.csa_membership_fields"/>
+                <t t-if="entitlement" t-call="csa_portal.csa_entitlement_fields"/>
+                <section t-if="memberships and memberships['available']" id="csa-memberships">
+                    <h2>Memberships</h2>
+                    <p>Membership window count: <span id="csa-membership-count" t-out="memberships['window_count']"/> (maximum 20,000 records).</p>
+                    <p t-if="memberships['additional_history']" class="csa-boundary">Additional records exist beyond this technical window. Full history is retained; contact the farm for assistance.</p>
+                    <ul>
+                        <li t-foreach="memberships['items']" t-as="member" class="csa-membership-row">
+                            <a t-att-href="member['reference']" t-out="member['reference']"/>:
+                            <span t-out="member['season_name']"/> / <span t-out="member['share_plan_name']"/>
+                            — <span t-out="member['state']"/> — <span t-out="member['default_site_name']"/>
+                        </li>
+                    </ul>
+                    <p t-if="not memberships['items']">No memberships on this page.</p>
+                    <t t-set="pager" t-value="membership_pager"/><t t-call="portal.pager"/>
+                </section>
+                <section t-if="entitlements and entitlements['available']" id="csa-calendar">
+                    <h2><t t-if="filter == 'upcoming'">Upcoming generated calendar</t><t t-else="">Distribution history</t></h2>
+                    <a href="/my/csa?filter=upcoming" id="csa-upcoming">Upcoming</a> |
+                    <a href="/my/csa?filter=history" id="csa-history">History</a>
+                    <p>Distribution window count: <span id="csa-entitlement-count" t-out="entitlements['window_count']"/> (maximum 20,000 records).</p>
+                    <p t-if="entitlements['additional_history']" class="csa-boundary">Additional records exist beyond this technical window. Full history is retained; contact the farm for assistance.</p>
+                    <ul>
+                        <li t-foreach="entitlements['items']" t-as="entry" class="csa-entitlement-row">
+                            <a t-att-href="entry['reference']" t-out="entry['distribution_date']"/>:
+                            <span t-out="entry['season_name']"/> / <span t-out="entry['share_plan_name']"/>
+                            — <span t-out="entry['effective_site_name']"/> — <span t-out="entry['outcome_label']"/>
+                            <span t-if="entry['distribution_state'] == 'draft'"> (tentative, not a guaranteed pickup)</span>
+                            <span t-if="filter == 'history'"> (read-only history, not an active pickup)</span>
+                        </li>
+                    </ul>
+                    <p t-if="not entitlements['items']">No generated commitments on this page.</p>
+                    <t t-set="pager" t-value="entitlement_pager"/><t t-call="portal.pager"/>
+                </section>
+            </section>
+        </t>
+    </template>
+</odoo>

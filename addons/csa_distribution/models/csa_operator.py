@@ -3,6 +3,7 @@ import json
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, ValidationError
+from odoo.fields import Domain
 
 
 class CsaDistribution(models.Model):
@@ -99,6 +100,26 @@ class CsaEntitlement(models.Model):
     def _has_stock_fulfillment(self):
         """Return whether this entitlement already has stock execution evidence."""
         return False
+
+    def _member_portal_outcome_label(self):
+        """Scalar outcome only; called after exact-owner projection authorization."""
+        self.ensure_one()
+        labels = {
+            "scheduled": "Scheduled", "ready": "Ready", "delivered": "Delivered",
+            "missed": "Missed pickup", "cancelled": "Cancelled", "skipped": "Skipped",
+            "donation_intent": "Donation intent (not physical donation or delivery)",
+        }
+        return labels.get(self.state, "Unavailable")
+
+    def _member_portal_upcoming_domain(self):
+        """Generated active commitments; optional adapters may exclude outcomes."""
+        from datetime import date
+
+        return Domain([
+            ("distribution_date", ">=", date.today()), ("membership_id.state", "=", "active"),
+            ("distribution_id.state", "not in", ["cancelled", "completed"]),
+            ("state", "in", ["scheduled", "ready"]),
+        ])
 
     def _validate_reason(self, reason_code, note, allowed_codes):
         if reason_code not in allowed_codes:

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "stage": "preparation",
+  "stage": "readonly",
   "baseline": "840c5234064c6f815f67fc0eff71fd1cce1f854f",
   "requirements": [
     {"requirement_id": "PREP-01", "checks": [
@@ -13,8 +13,53 @@
     {"requirement_id": "PREP-05", "checks": [{"kind": "command", "id": "negative", "evidence_output": "negative.log"}, {"kind": "command", "id": "install-six", "evidence_output": "install-six.json"}]},
     {"requirement_id": "PREP-06", "checks": [{"kind": "isolated_harness", "id": "upgrade", "evidence_output": "upgrade.json"}, {"kind": "command", "id": "upgrade-tests", "evidence_output": "upgrade-tests.json"}]},
     {"requirement_id": "PREP-07", "checks": [{"kind": "command", "id": "structure", "evidence_output": "dependencies.log"}]},
-    {"requirement_id": "PREP-08", "checks": [{"kind": "command", "id": "recovery", "evidence_output": "stopped-state.log"}]}
+    {"requirement_id": "PREP-08", "checks": [{"kind": "command", "id": "recovery", "evidence_output": "stopped-state.log"}]},
+    {"requirement_id": "READ-01", "checks": [
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_exact_owned_lists_details_and_scalar_allowlist", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_exact_owned_lists_details_and_scalar_allowlist", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-02", "checks": [
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_foreign_relatives_company_and_missing_are_indistinguishable", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_foreign_relatives_company_and_missing_are_indistinguishable", "phase": "post_install"},
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_incoherent_parents_fail_closed_without_relation_leaks", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_incoherent_parents_fail_closed_without_relation_leaks", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-03", "checks": [
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_company_config_and_forged_context_fail_closed", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_company_config_and_forged_context_fail_closed", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-04", "checks": [
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_pagination_count_order_duplicate_dates_and_empty_pages", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_pagination_count_order_duplicate_dates_and_empty_pages", "phase": "post_install"},
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_bounded_window_is_not_retention_or_global_count", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_bounded_window_is_not_retention_or_global_count", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-05", "checks": [
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_public_token_only_and_staff_not_member_adapter", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_public_token_only_and_staff_not_member_adapter", "phase": "post_install"},
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_generic_crud_rpc_image_export_and_related_denied", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_generic_crud_rpc_image_export_and_related_denied", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-06", "checks": [
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_repeated_get_head_options_and_wrong_methods_no_business_delta", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_repeated_get_head_options_and_wrong_methods_no_business_delta", "phase": "post_install"},
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_native_handoff_and_missed_outcomes_read_without_stock_effect", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_native_handoff_and_missed_outcomes_read_without_stock_effect", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-07", "checks": [
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_cancelled_completed_and_disposition_history_truthful", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_cancelled_completed_and_disposition_history_truthful", "phase": "post_install"},
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_native_handoff_and_missed_outcomes_read_without_stock_effect", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_native_handoff_and_missed_outcomes_read_without_stock_effect", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-08", "checks": [
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_owner_change_revoked_login_and_user_switch_reauthorize", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_owner_change_revoked_login_and_user_switch_reauthorize", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-09", "checks": [
+      {"kind": "odoo_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_hostile_text_http_escaping_and_home_navigation_cache", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_hostile_text_http_escaping_and_home_navigation_cache", "phase": "post_install"},
+      {"kind": "browser_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_browser_nonadmin_navigation_hostile_dom_and_no_actions", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_browser_nonadmin_navigation_hostile_dom_and_no_actions", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-10", "checks": [
+      {"kind": "browser_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_browser_nonadmin_navigation_hostile_dom_and_no_actions", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_browser_nonadmin_navigation_hostile_dom_and_no_actions", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-11", "checks": [
+      {"kind": "browser_test", "id": "install-six", "evidence_output": "install-six.json", "module": "csa_portal", "class": "TestCsaPortalReadonly", "method": "test_browser_nonadmin_navigation_hostile_dom_and_no_actions", "test_id": "odoo.addons.csa_portal.tests.test_readonly.TestCsaPortalReadonly.test_browser_nonadmin_navigation_hostile_dom_and_no_actions", "phase": "post_install"}
+    ]},
+    {"requirement_id": "READ-12", "checks": [
+      {"kind": "command", "id": "install-six", "evidence_output": "install-six.json"},
+      {"kind": "command", "id": "optional-five", "evidence_output": "optional-five.json"},
+      {"kind": "command", "id": "upgrade-tests", "evidence_output": "upgrade-tests.json"},
+      {"kind": "isolated_harness", "id": "upgrade", "evidence_output": "upgrade.json"}
+    ]}
   ],
   "review_contract": "PREP-07 runtime checks do not self-approve: independent native exact-SHA Gilfoyle approval remains required before downstream work.",
-  "business_claims_excluded": ["member_reads", "member_actions", "member_business_browser", "farm_activation", "customer_outcome"]
+  "business_claims_excluded": ["member_actions", "action_receipts", "farm_activation", "customer_outcome"]
 }

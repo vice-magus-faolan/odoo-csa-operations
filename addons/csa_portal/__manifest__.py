@@ -4,7 +4,7 @@
     "license": "LGPL-3",
     "author": "CSA Operations",
     "depends": ["csa_distribution", "portal"],
-    "data": [],
+    "data": ["views/portal_templates.xml"],
     "installable": True,
     "application": False,
 }

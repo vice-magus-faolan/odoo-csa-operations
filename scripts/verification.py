@@ -319,6 +319,11 @@ class Verifier:
         output = self.shell(name + "-discovery", database, "test_discovery.py", {"CSA_DISCOVERY_MODULES": ",".join(modules)}, modules)
         discovery = marker(output, "CSA_DISCOVERY_JSON=")
         results = test_results(log, discovery)
+        stage = json.loads((self.root / "scripts/cycle4_verification_contract.json").read_text())["stage"]
+        if "csa_portal" in modules and stage != "preparation":
+            if "CSA_READONLY_BROWSER_OK" not in log:
+                raise ValueError("Required member browser success signal absent")
+            results["browser_signals"] = ["CSA_READONLY_BROWSER_OK"]
         path = self.artifacts / (name + ".json")
         path.write_text(json.dumps(results, indent=2))
         self.checks[name] = {"passed": True, "evidence_output": path.name, "database": database, "results": results}
@@ -488,7 +493,8 @@ class Verifier:
                       "branch": getattr(self, "branch", None), "worktree": str(self.root), "project": self.project,
                       "checks": self.checks, "requirements": getattr(self, "requirements", {}), "commands": self.commands,
                       "legacy_unchanged": hasattr(self, "legacy_before") and self.existing_service_identity() == self.legacy_before,
-                      "limits": {"farm_activation": False, "customer_outcome_observed": False, "member_business_tests": False}}
+                      "limits": {"farm_activation": False, "customer_outcome_observed": False,
+                                 "member_business_tests": not self.five and bool(self.checks.get("install-six", {}).get("results", {}).get("browser_signals"))}}
             (self.artifacts / "report.json").write_text(json.dumps(report, indent=2))
             print(f"VERIFICATION_REPORT={self.artifacts / 'report.json'}", flush=True)
         return 0

@@ -3,16 +3,33 @@ import json
 
 from odoo import _, fields, models
 from odoo.exceptions import AccessError, ValidationError
+from odoo.fields import Domain
 
 
 class CsaEntitlement(models.Model):
     _inherit = "csa.entitlement"
+
+    stock_fulfillment_ids = fields.One2many("csa.stock.fulfillment", "entitlement_id")
+
+    def _member_portal_upcoming_domain(self):
+        return super()._member_portal_upcoming_domain() & ~Domain(
+            "stock_fulfillment_ids", "any", Domain("custody_state", "=", "missed"))
 
     def _has_stock_fulfillment(self):
         self.ensure_one()
         return bool(self.env["csa.stock.fulfillment"].search_count([
             ("entitlement_id", "=", self.id),
         ]))
+
+    def _member_portal_outcome_label(self):
+        """Optional native-custody observation, without exposing stock records."""
+        self.ensure_one()
+        if self.env["csa.stock.fulfillment"].search_count([
+            ("entitlement_id", "=", self.id), ("company_id", "=", self.company_id.id),
+            ("custody_state", "=", "missed"),
+        ], limit=1):
+            return "Missed pickup"
+        return super()._member_portal_outcome_label()
 
 
 class CsaStockFulfillment(models.Model):

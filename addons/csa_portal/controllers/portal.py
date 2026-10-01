@@ -1,0 +1,118 @@
+"""Native portal navigation and tokenless, read-only CSA routes."""
+from odoo import http
+from odoo.addons.portal.controllers.portal import CustomerPortal, pager
+from odoo.exceptions import AccessError, ValidationError
+from odoo.http import request
+
+from ..models.csa_entitlement import PAGE_SIZE, normalized_page
+
+
+class CsaPortal(CustomerPortal):
+    def _prepare_home_portal_values(self, counters):
+        values = super()._prepare_home_portal_values(counters)
+        # Render the window count server-side; no CSA JSON-RPC counter/session cache.
+        if not counters:
+            try:
+                projection = request.env["csa.entitlement"]._member_portal_projection()
+                values["csa_available"] = projection["available"]
+                values["csa_window_count"] = projection["window_count"]
+            except AccessError:
+                values["csa_available"] = False
+        return values
+
+    @http.route()
+    def home(self, **kw):
+        return self._private(super().home(**kw))
+
+    def _private(self, response):
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    def _denied(self, status=404):
+        return self._private(request.make_response("CSA page unavailable.", status=status))
+
+    def _inputs(self, page):
+        query = request.httprequest.args
+        if set(query) - {"page", "filter"} or any(len(query.getlist(key)) != 1 for key in query):
+            raise ValidationError("Invalid CSA query")
+        if "page" in query and request.httprequest.path.startswith("/my/csa/page/"):
+            raise ValidationError("Duplicate CSA page")
+        page = normalized_page(query.get("page", page))
+        filter = query.get("filter", "upcoming")
+        if filter not in {"upcoming", "history"}:
+            raise ValidationError("Invalid CSA filter")
+        return page, filter
+
+    def _pager(self, projection, url, detail=False):
+        result = pager(url, projection["window_count"], page=projection["page"], step=PAGE_SIZE,
+                       url_args={"filter": projection["filter"]})
+        if detail:
+            # Native pager's /page/N route does not apply to fixed detail routes.
+            entries = [result[key] for key in ("page", "page_first", "page_previous", "page_next", "page_last")]
+            entries += [item for item in result["pages"] if isinstance(item["num"], int)]
+            for item in entries:
+                item["url"] = f"{url}?page={item['num']}&filter={projection['filter']}"
+        return result
+
+    def _values(self):
+        values = self._prepare_portal_layout_values()
+        values["page_name"] = "csa"
+        return values
+
+    @http.route(["/my/csa", "/my/csa/page/<int:page>"], type="http", auth="user",
+                methods=["GET"], csrf=True, readonly=True)
+    def csa_list(self, page=1, **kw):
+        try:
+            page, filter = self._inputs(page)
+            model = request.env["csa.entitlement"]
+            memberships = model._member_portal_projection("memberships", page, filter)
+            entitlements = model._member_portal_projection("entitlements", page, filter)
+        except ValidationError:
+            return self._denied(400)
+        except AccessError:
+            return self._denied()
+        values = self._values()
+        values.update(memberships=memberships, entitlements=entitlements,
+                      membership=None, entitlement=None,
+                      membership_pager=self._pager(memberships, "/my/csa"),
+                      entitlement_pager=self._pager(entitlements, "/my/csa"), filter=filter)
+        return self._private(request.render("csa_portal.csa_page", values))
+
+    @http.route("/my/csa/memberships/<int:membership_id>", type="http", auth="user",
+                methods=["GET"], csrf=True, readonly=True)
+    def csa_membership(self, membership_id, **kw):
+        try:
+            page, filter = self._inputs(1)
+            model = request.env["csa.entitlement"]
+            projection = model._member_portal_projection("membership", target_id=membership_id)
+            if not projection["items"]:
+                return self._denied()
+            entitlements = model._member_portal_projection("entitlements", page, filter, membership_id)
+        except ValidationError:
+            return self._denied(400)
+        except AccessError:
+            return self._denied()
+        values = self._values()
+        membership = projection["items"][0]
+        values.update(membership=membership, entitlement=None, memberships=None,
+                      entitlements=entitlements, filter=filter,
+                      entitlement_pager=self._pager(entitlements, membership["reference"], detail=True))
+        return self._private(request.render("csa_portal.csa_page", values))
+
+    @http.route("/my/csa/entitlements/<int:entitlement_id>", type="http", auth="user",
+                methods=["GET"], csrf=True, readonly=True)
+    def csa_entitlement(self, entitlement_id, **kw):
+        try:
+            self._inputs(1)
+            projection = request.env["csa.entitlement"]._member_portal_projection(
+                "entitlement", target_id=entitlement_id)
+        except ValidationError:
+            return self._denied(400)
+        except AccessError:
+            return self._denied()
+        if not projection["items"]:
+            return self._denied()
+        values = self._values()
+        values.update(membership=None, entitlement=projection["items"][0],
+                      memberships=None, entitlements=None)
+        return self._private(request.render("csa_portal.csa_page", values))

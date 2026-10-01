@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [ROOT / "scripts" / name for name in (
     "check_modules.py", "verification.py", "runtime_probe.py", "upgrade_fixture.py", "test_discovery.py",
-)] + [ROOT / "addons/csa_portal/tests/test_scaffold.py"]
+)] + list((ROOT / "addons/csa_portal").rglob("*.py"))
 
 
 def complexity(function):
