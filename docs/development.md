@@ -24,7 +24,8 @@ it as candidate application evidence. Its retained data and volumes are protecte
 ```
 
 Both commands now run the isolated full stage gate: fresh six/five installs/tests,
-actual named discovery, runtime/browser prerequisite checks and genuine persisted
+actual named discovery, runtime/browser prerequisite and member read-only HTTP/
+browser checks, and genuine persisted
 baseline-to-candidate update. `verify_stack.sh` additionally checks the approved
 temporary 127.0.0.1:8089 application and stops it before returning. No deployment
 policy change or legacy service ownership is implied.

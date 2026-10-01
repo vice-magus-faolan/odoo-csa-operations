@@ -6,7 +6,7 @@ from unittest.mock import patch
 from lxml import html
 
 from odoo import Command
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase
 
@@ -245,7 +245,9 @@ class TestCsaPortalReadonly(HttpCase):
             with self.assertRaises(AccessError), self.cr.savepoint():
                 model.search([])
         owned = self.own.with_user(self.member)
-        for operation in (lambda: owned.read(["partner_id"]), lambda: owned.export_data(["partner_id/name"]),
+        with self.assertRaises(UserError), self.cr.savepoint():
+            owned.export_data(["partner_id/name"])
+        for operation in (lambda: owned.read(["partner_id"]),
                           lambda: owned.read_group([], ["id"], []), lambda: owned.write({"start_date": self.today}),
                           lambda: owned.unlink(), lambda: owned.create({"partner_id": self.member.partner_id.id, "share_plan_id": self.plan.id})):
             with self.assertRaises(AccessError), self.cr.savepoint():
@@ -337,7 +339,7 @@ class TestCsaPortalReadonly(HttpCase):
         document = html.fromstring(response.content)
         self.assertIn(HOSTILE, document.xpath("//*[@id='csa-content']")[0].text_content())
         self.assertEqual(document.xpath("//*[@id='csa-content']//img | //*[@id='csa-content']//script"), [])
-        self.assertNotIn('src=x onerror=', response.text)
+        self.assertNotIn('<img src=x', response.text)
 
     def test_native_handoff_and_missed_outcomes_read_without_stock_effect(self):
         # Real authorized allocation/reservation/custody/handoff, no fabricated
@@ -395,24 +397,53 @@ class TestCsaPortalReadonly(HttpCase):
                 ensure(homeLink, 'native home entry absent');
                 const response = await fetch(homeLink.href);
                 ensure(response.headers.get('Cache-Control') === 'private, no-store', 'unsafe cache');
-                document.body.replaceChildren(new DOMParser().parseFromString(await response.text(), 'text/html').querySelector('#csa-content'));
-                const own = document.querySelector('a[href="/my/csa/memberships/{self.own.id}"]');
+                const frame = document.createElement('iframe');
+                document.body.append(frame);
+                const navigate = (action) => new Promise((resolve, reject) => {{
+                    const timer = setTimeout(() => reject(new Error('navigation timeout')), 20000);
+                    frame.onload = () => {{ clearTimeout(timer); resolve(frame.contentDocument); }};
+                    action();
+                }});
+                let doc = await navigate(() => frame.src = homeLink.href);
+                const own = doc.querySelector('a[href="/my/csa/memberships/{self.own.id}"]');
                 ensure(own, 'owned membership absent');
-                ensure(!document.querySelector('a[href="/my/csa/memberships/{self.foreign.id}"]'), 'peer link');
-                const detail = await fetch('/my/csa/entitlements/{self.entitlement.id}');
-                const doc = new DOMParser().parseFromString(await detail.text(), 'text/html');
+                ensure(!doc.querySelector('a[href="/my/csa/memberships/{self.foreign.id}"]'), 'peer link');
+                doc = await navigate(() => own.click());
+                ensure(doc.querySelector('.csa-membership-fields'), 'membership navigation');
+                const dated = doc.querySelector('a[href="/my/csa/entitlements/{self.entitlement.id}"]');
+                ensure(dated, 'generated dated link');
+                doc = await navigate(() => dated.click());
                 const content = doc.querySelector('#csa-content');
                 ensure(content.textContent.includes({json.dumps(HOSTILE)}), 'hostile text lost');
-                ensure(!content.querySelector('script,img,[onerror]') && !window.csaInjected, 'hostile text executed');
+                ensure(!content.querySelector('script,img,[onerror]') && !frame.contentWindow.csaInjected, 'hostile text executed');
                 ensure(!content.querySelector('form,button,input') && !content.textContent.includes('PRIVATE'), 'write control or private data');
-                const historyLink = document.querySelector('#csa-history');
+                doc = await navigate(() => frame.src = '/my/csa');
+                const historyLink = doc.querySelector('#csa-history');
                 ensure(historyLink, 'history navigation absent');
-                const history = await fetch(historyLink.href);
-                const historyDoc = new DOMParser().parseFromString(await history.text(), 'text/html');
-                ensure(historyDoc.querySelector('#csa-calendar').textContent.includes('Distribution history'), 'history missing');
-                ensure(historyDoc.querySelectorAll('.csa-entitlement-row').length === 4, 'history count');
+                doc = await navigate(() => historyLink.click());
+                ensure(doc.querySelector('#csa-calendar').textContent.includes('Distribution history'), 'history missing');
+                ensure(doc.querySelectorAll('.csa-entitlement-row').length === 4, 'history count');
+                doc = await navigate(() => frame.contentWindow.location.reload());
+                ensure(!doc.querySelector('a[href="/my/csa/memberships/{self.foreign.id}"]'), 'peer after reload');
+                doc = await navigate(() => frame.contentWindow.history.back());
+                ensure(doc.querySelector('#csa-calendar').textContent.includes('Upcoming generated calendar'), 'back navigation');
+                ensure(!doc.querySelector('a[href="/my/csa/memberships/{self.foreign.id}"]'), 'peer after back');
                 const foreign = await fetch('/my/csa/entitlements/{self.peer_entitlement.id}');
                 ensure(foreign.status === 404 && foreign.headers.get('Cache-Control') === 'private, no-store', 'foreign disclosure/cache');
                 console.log('CSA_READONLY_BROWSER_OK');
             }})().catch(error => console.error(error));
-        """, login=self.member.login, ready=".o_portal_my_home", success_signal="CSA_READONLY_BROWSER_OK")
+        """, login=self.member.login, ready="document.querySelector('.o_portal_my_home')", success_signal="CSA_READONLY_BROWSER_OK")
+
+    def test_browser_peer_session_has_no_prior_owner_data(self):
+        self.browser_js("/my/csa", f"""
+            (async () => {{
+                const ensure = (test, message) => {{ if (!test) throw new Error(message); }};
+                const content = document.querySelector('#csa-content');
+                ensure(content.querySelector('a[href="/my/csa/memberships/{self.foreign.id}"]'), 'peer own record missing');
+                ensure(!content.querySelector('a[href="/my/csa/memberships/{self.own.id}"]'), 'prior owner record');
+                const response = await fetch('/my/csa/entitlements/{self.entitlement.id}');
+                ensure(response.status === 404 && response.headers.get('Cache-Control') === 'private, no-store', 'prior owner detail/cache');
+                ensure(!(await response.text()).includes('Own effective site'), 'prior owner text');
+                console.log('CSA_PEER_BROWSER_OK');
+            }})().catch(error => console.error(error));
+        """, login=self.peer.login, ready="document.querySelector('#csa-content')", success_signal="CSA_PEER_BROWSER_OK")

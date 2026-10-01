@@ -3,7 +3,8 @@
 This is a development/test runtime, not deployment. The repository is Odoo 19
 Community-compatible, independently authored LGPL-3; it does not claim OCA
 conformity. Cycle 1–3 business behavior is unchanged. `csa_portal` is an optional
-19.0.1.0.0 scaffold: no member routes, policy schema or member actions.
+19.0.1.0.0 read-only member adapter: tokenless exact-owned membership/calendar/
+history routes; no policy schema, receipts or member actions.
 The accepted contract is ADR 0006; actual farm decisions H1–H6 remain unset.
 
 ## Frozen lane and effect scope
@@ -32,7 +33,7 @@ running retained project resources fail closed, rather than being taken over.
 
 The first command is the existing delivery-policy entrypoint, unchanged in policy.
 It runs full stage-applicable coverage: source/dependency/compile/negative checks,
-fresh six tests including post-install scaffold, separate fresh original-five
+fresh six tests including post-install scaffold and member HTTP/browser cases, separate fresh original-five
 installation/tests, real baseline-to-candidate fixture update, runtime/browser
 prerequisites, named discovered/selected/executed results and stage mapping.
 The second runs the same gate plus a temporary localhost application on
@@ -79,8 +80,9 @@ Container environment/credentials are not dumped into identity evidence.
 Actual Chrome + websocket CDP executes a named `CSA_PREFLIGHT_OK` DOM signal.
 This is browser prerequisite proof ONLY, not member navigation/actions. Host and
 container UTC epochs must agree within ten seconds; this does NOT certify NTP.
-Later stages must add real non-admin HTTP/browser business tests and extend the
-checked-in requirement mapping, not relabel this preflight.
+The readonly stage additionally requires actual non-admin business Chrome cases
+with CSA_READONLY_BROWSER_OK and CSA_PEER_BROWSER_OK signals. Native preflight is
+not relabeled business proof. Later action tests must extend the checked-in mapping.
 
 Installed Odoo 19 `tests.loader` enumerates imported cases and selector/phase
 membership. Native `startTest` log identities and final post-teardown aggregate
@@ -100,7 +102,7 @@ rollback assertion is scoped to its allocation so retained unrelated fixture
 reservations/shortages are not falsely treated as new effects.
 
 The dependency-free complexity check conservatively counts branches, Boolean
-operators and comprehensions in preparation functions. Warnings at 10–14 are
+operators and comprehensions in preparation functions and all optional portal Python. Warnings at 10–14 are
 guard/audit assembly with focused negative coverage; none exceeds 15. It is not
 an OCA lint/conformity claim. Existing non-preparation functions are not refactored.
 

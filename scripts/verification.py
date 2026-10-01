@@ -321,9 +321,9 @@ class Verifier:
         results = test_results(log, discovery)
         stage = json.loads((self.root / "scripts/cycle4_verification_contract.json").read_text())["stage"]
         if "csa_portal" in modules and stage != "preparation":
-            if "CSA_READONLY_BROWSER_OK" not in log:
+            if any(signal not in log for signal in ("CSA_READONLY_BROWSER_OK", "CSA_PEER_BROWSER_OK")):
                 raise ValueError("Required member browser success signal absent")
-            results["browser_signals"] = ["CSA_READONLY_BROWSER_OK"]
+            results["browser_signals"] = ["CSA_READONLY_BROWSER_OK", "CSA_PEER_BROWSER_OK"]
         path = self.artifacts / (name + ".json")
         path.write_text(json.dumps(results, indent=2))
         self.checks[name] = {"passed": True, "evidence_output": path.name, "database": database, "results": results}

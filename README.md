@@ -12,6 +12,13 @@ Cycle 2 adds explicit native-reservation/shortage observation, custody evidence,
 
 See [`docs/architecture/cycle-1-final-evidence.md`](docs/architecture/cycle-1-final-evidence.md) for the bounded Cycle 1 evidence, [`docs/architecture/cycle-2-completion-reconciliation-evidence.md`](docs/architecture/cycle-2-completion-reconciliation-evidence.md) for Cycle 2 behavior, and [`docs/architecture/cycle-3-operator-evidence.md`](docs/architecture/cycle-3-operator-evidence.md) with [`docs/operations/cycle-3-recovery.md`](docs/operations/cycle-3-recovery.md) for Cycle 3 verification, recovery, and remaining unknowns.
 
+Cycle 4's optional `csa_portal` now provides authenticated exact-member read-only
+membership, generated calendar/site-name and bounded history pages. It grants no
+CSA model access or member mutation. Server farm scope remains unconfigured on
+real data; no live policy, publication or deployment is implied. See
+[`docs/architecture/cycle-4-readonly-surface.md`](docs/architecture/cycle-4-readonly-surface.md)
+and ADR 0006 for the field/security/runtime contract and explicit test limitations.
+
 ## Design rules
 
 - CSA membership is independent from Odoo Subscriptions.

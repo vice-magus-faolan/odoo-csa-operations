@@ -60,7 +60,7 @@ class CsaPortal(CustomerPortal):
         return values
 
     @http.route(["/my/csa", "/my/csa/page/<int:page>"], type="http", auth="user",
-                methods=["GET"], csrf=True, readonly=True)
+                methods=["GET"], csrf=True, readonly=True, website=True)
     def csa_list(self, page=1, **kw):
         try:
             page, filter = self._inputs(page)
@@ -79,7 +79,7 @@ class CsaPortal(CustomerPortal):
         return self._private(request.render("csa_portal.csa_page", values))
 
     @http.route("/my/csa/memberships/<int:membership_id>", type="http", auth="user",
-                methods=["GET"], csrf=True, readonly=True)
+                methods=["GET"], csrf=True, readonly=True, website=True)
     def csa_membership(self, membership_id, **kw):
         try:
             page, filter = self._inputs(1)
@@ -100,7 +100,7 @@ class CsaPortal(CustomerPortal):
         return self._private(request.render("csa_portal.csa_page", values))
 
     @http.route("/my/csa/entitlements/<int:entitlement_id>", type="http", auth="user",
-                methods=["GET"], csrf=True, readonly=True)
+                methods=["GET"], csrf=True, readonly=True, website=True)
     def csa_entitlement(self, entitlement_id, **kw):
         try:
             self._inputs(1)
