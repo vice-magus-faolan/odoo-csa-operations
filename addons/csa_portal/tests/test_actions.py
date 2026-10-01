@@ -1,0 +1,276 @@
+"""Real session forms/CSRF/browser tests, not shared-cursor concurrency claims."""
+from datetime import date, datetime, timedelta, timezone
+import json
+import uuid
+from unittest.mock import patch
+from urllib.parse import urlencode
+
+from lxml import html
+from odoo import Command
+from odoo.tests import tagged
+from odoo.tests.common import HttpCase
+
+
+@tagged('post_install', '-at_install', 'csa_portal', 'csa_portal_http', 'csa_portal_browser')
+class TestCsaPortalActions(HttpCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.now = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+        cls.manager = cls.env['res.users'].with_context(no_reset_password=True).create({
+            'name': 'SYNTHETIC HTTP action manager', 'login': 'csa-http-action-manager',
+            'company_id': cls.env.company.id, 'company_ids': [Command.set(cls.env.company.ids)],
+            'group_ids': [Command.set([cls.env.ref(k).id for k in ('base.group_user', 'csa_core.group_csa_manager', 'stock.group_stock_user')])],
+        })
+        cls.member = cls._user('csa-http-action-member')
+        cls.peer = cls._user('csa-http-action-peer')
+        cls.season = cls.env['csa.season'].create({'name': 'SYNTHETIC action season', 'date_start': date.today(), 'date_end': date.today() + timedelta(days=90), 'state': 'active'})
+        cls.season.with_user(cls.manager).write({'member_business_tz': 'America/Chicago'})
+        cls.site = cls.env['csa.drop.site'].create({'name': 'SYNTHETIC <script>window.csaInjected=1</script> site'})
+        cls.plan = cls.env['csa.share.plan'].create({'name': 'SYNTHETIC HTTP share', 'season_id': cls.season.id, 'default_drop_site_id': cls.site.id})
+        cls.distributions = cls.env['csa.distribution'].create([{'season_id': cls.season.id, 'distribution_date': date.today() + timedelta(days=i)} for i in (7, 14, 21)])
+        cls.distributions.with_user(cls.manager).action_open()
+        cls.memberships = cls.env['csa.membership'].create([{'partner_id': u.partner_id.id, 'share_plan_id': cls.plan.id} for u in (cls.member, cls.peer)])
+        cls.memberships._generate_entitlements()
+        cls.own = cls.memberships[0]
+        cls.target = cls.own.entitlement_ids.sorted('id')[0]
+        cls.other = cls.own.entitlement_ids.sorted('id')[1]
+        cls.foreign = cls.memberships[1].entitlement_ids[0]
+        cls.env['ir.config_parameter'].sudo().set_param('csa_portal.company_id', cls.env.company.id)
+
+    @classmethod
+    def _user(cls, login):
+        return cls.env['res.users'].with_context(no_reset_password=True).create({
+            'name': 'SYNTHETIC ' + login, 'login': login, 'company_id': cls.env.company.id,
+            'company_ids': [Command.set(cls.env.company.ids)],
+            'group_ids': [Command.set([cls.env.ref('base.group_portal').id])],
+        })
+
+    def _clock(self, now=None):
+        return patch.object(type(self.env['csa.member.action.policy']), '_utc_now', return_value=now or self.now)
+
+    def _policy(self, distribution=None, **changes):
+        values = dict(allowed_share_plan_ids=self.plan.ids, skip_enabled=True, donation_intent_enabled=True,
+                      skip_cutoff_utc=self.now + timedelta(hours=1), donation_intent_cutoff_utc=self.now + timedelta(hours=1),
+                      skip_limit=2, donation_intent_limit=2, manager_cutoff_mode='strict',
+                      terms_version='SYNTHETIC no credits or physical donation; lifetime allowance', approval_reference='SYNTHETIC HTTP test only; no H1-H6 farm activation')
+        values.update(changes)
+        with self._clock():
+            return self.env['csa.member.action.policy'].with_user(self.manager).action_configure_member_policy((distribution or self.target.distribution_id).id, values)
+
+    def _login(self, user=None):
+        self.authenticate((user or self.member).login, 'test-only-auth-patch')
+
+    def _get(self, path, status=200):
+        response = self.url_open(path, allow_redirects=False)
+        self.assertEqual(response.status_code, status, response.text[:500])
+        if status in (200, 400, 404):
+            self.assertEqual(response.headers.get('Cache-Control'), 'private, no-store')
+        return response
+
+    def _form(self, target=None, action='skip'):
+        response = self._get('/my/csa/entitlements/' + str((target or self.target).id))
+        forms = html.fromstring(response.content).xpath("//form[@class='csa-disposition-form']")
+        for form in forms:
+            fields = dict(zip(form.xpath('.//input/@name'), form.xpath('.//input/@value')))
+            if fields['action'] == action:
+                return fields
+        self.fail('Required action form unavailable')
+
+    def _post(self, fields, target=None, status=303, query='', headers=None):
+        path = '/my/csa/entitlements/' + str((target or self.target).id) + '/disposition' + query
+        body = fields if isinstance(fields, str) else urlencode(fields)
+        response = self.url_open(path, data=body, headers=headers or {'Content-Type': 'application/x-www-form-urlencoded'}, method='POST', allow_redirects=False)
+        self.assertEqual(response.status_code, status, response.text[:500])
+        if status in (303, 400, 404, 409):
+            self.assertEqual(response.headers.get('Cache-Control'), 'private, no-store')
+        return response
+
+    def _execution_snapshot(self):
+        self.env.flush_all()
+        names = ('stock.picking', 'stock.move', 'stock.move.line', 'stock.quant', 'stock.lot', 'stock.picking.batch',
+                 'csa.stock.fulfillment', 'csa.stock.custody.event', 'csa.allocation', 'csa.allocation.line',
+                 'account.move', 'account.move.line', 'sale.order', 'sale.order.line')
+        data = {}
+        for name in names:
+            model = self.env[name].sudo().with_context(active_test=False)
+            fields = [key for key, field in model._fields.items() if field.store and key != 'display_name']
+            data[name] = model.search([], order='id').read(fields)
+        return json.dumps(data, default=str, sort_keys=True)
+
+    def test_post_acceptance_receipt_replay_no_native_or_financial_effect(self):
+        self._policy()
+        self._login()
+        with self._clock():
+            fields = self._form()
+            before = self._execution_snapshot()
+            response = self._post(fields)
+            location = response.headers['Location']
+            page = self._get(location)
+            self.assertIn('accepted', page.text)
+            self.assertIn('Historical decision', page.text)
+            self.assertNotIn('recorded_by_id', page.text)
+            self.assertEqual(self._post(fields).headers['Location'], location)
+            changed = dict(fields, action='donation_intent')
+            self._post(changed, status=409)
+            self.assertEqual(before, self._execution_snapshot())
+        self.assertEqual(self.target.state, 'skipped')
+        self.assertEqual(self.env['csa.member.request.receipt'].search_count([('entitlement_id', '=', self.target.id)]), 1)
+        self.assertEqual(self.env['csa.entitlement.operator.event'].search_count([('entitlement_id', '=', self.target.id)]), 1)
+        self.assertFalse(self.member.has_group('csa_core.group_csa_manager'))
+        self.assertFalse(self.member.has_group('stock.group_stock_user'))
+
+    def test_http_equal_after_stale_and_conflict_denials_are_receipts(self):
+        policy = self._policy()
+        self._login()
+        with self._clock():
+            original = self._form()
+        for delta in (0, 1):
+            fields = dict(original, request_id=str(uuid.uuid4()))
+            with self._clock(policy.skip_cutoff_utc + timedelta(seconds=delta)):
+                location = self._post(fields).headers['Location']
+                self.assertIn('cutoff_reached', self._get(location).text)
+        self._policy(skip_limit=1)
+        with self._clock():
+            stale = dict(original, request_id=str(uuid.uuid4()))
+            self.assertIn('policy_stale', self._get(self._post(stale).headers['Location']).text)
+            accepted = self._form(action='donation_intent')
+            self._post(accepted)
+            conflict = dict(accepted, request_id=str(uuid.uuid4()), action='skip')
+            self.assertIn('conflicting_disposition', self._get(self._post(conflict).headers['Location']).text)
+        self.assertEqual(self.target.state, 'donation_intent')
+
+    def test_http_csrf_wrong_session_public_methods_json_and_injection(self):
+        self._policy()
+        self._login()
+        with self._clock():
+            fields = self._form()
+            before = self.env['csa.member.request.receipt'].search_count([])
+            for change in ({'actor_user_id': str(self.manager.id)}, {'company_id': '1'}, {'reason_code': 'farm_decision'}, {'context': '{}'}, {'decision_at_utc': '2000-01-01'}, {'request_id': fields['request_id'].upper()}, {'policy_revision': '01'}, {'action': 'reverse'}):
+                self._post(dict(fields, **change), status=400)
+            self._post(urlencode(fields) + '&action=skip', status=400)
+            self._post(fields, query='?company_id=1', status=400)
+            self._post(json.dumps(fields), status=400, headers={'Content-Type': 'application/json'})
+            for token in ('', 'invalid'):
+                response = self.url_open('/my/csa/entitlements/' + str(self.target.id) + '/disposition', data=urlencode(dict(fields, csrf_token=token)), headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST', allow_redirects=False)
+                self.assertNotEqual(response.status_code, 303)
+            self._login(self.peer)
+            response = self.url_open('/my/csa/entitlements/' + str(self.target.id) + '/disposition', data=urlencode(fields), headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST', allow_redirects=False)
+            self.assertNotEqual(response.status_code, 303)
+            self._login()
+            for method in ('GET', 'HEAD', 'OPTIONS', 'PUT'):
+                response = self.url_open('/my/csa/entitlements/' + str(self.target.id) + '/disposition', method=method, allow_redirects=False)
+                self.assertNotEqual(response.status_code, 303)
+            self.assertEqual(before, self.env['csa.member.request.receipt'].search_count([]))
+            self.assertEqual(self.target.state, 'scheduled')
+            self.authenticate(None, None)
+            response = self.url_open('/my/csa/entitlements/' + str(self.target.id) + '/disposition', data=urlencode(fields), method='POST', allow_redirects=False)
+            self.assertNotEqual(response.status_code, 303)
+            self.assertEqual(before, self.env['csa.member.request.receipt'].search_count([]))
+
+    def test_foreign_post_receipt_ownership_get_has_no_effect(self):
+        self._policy()
+        self._login()
+        with self._clock():
+            fields = self._form()
+            missing = self._post(fields, target=self.env['csa.entitlement'].browse(2147483647), status=404)
+            foreign = self._post(fields, target=self.foreign, status=404)
+            self.assertEqual(missing.content, foreign.content)
+            location = self._post(fields).headers['Location']
+            before = self.env['csa.member.request.receipt'].search_count([])
+            gates = self.season.member_gate_revision
+            self._get(location)
+            self._get(location)
+            self.assertEqual(self.season.member_gate_revision, gates)
+            self.assertEqual(before, self.env['csa.member.request.receipt'].search_count([]))
+            self._login(self.peer)
+            missing = self._get('/my/csa/receipts/' + str(uuid.uuid4()), 404)
+            self.assertEqual(self._get(location, 404).content, missing.content)
+            self._login()
+            self.own.write({'partner_id': self.peer.partner_id.id})
+            self._get(location, 404)
+
+    def test_http_rollback_fault_returns_no_committed_success(self):
+        self._policy()
+        self._login()
+        with self._clock():
+            fields = self._form()
+            with patch.object(type(self.env['csa.member.request.receipt']), '_append_decision', side_effect=RuntimeError('SYNTHETIC rollback fault')):
+                response = self.url_open('/my/csa/entitlements/' + str(self.target.id) + '/disposition', data=urlencode(fields), method='POST', headers={'Content-Type': 'application/x-www-form-urlencoded'}, allow_redirects=False)
+            self.assertEqual(response.status_code, 500)
+            self.env.invalidate_all()
+            self.assertEqual(self.target.state, 'scheduled')
+            self.assertFalse(self.env['csa.member.request.receipt'].search([('entitlement_id', '=', self.target.id)]))
+            self.assertFalse(self.env['csa.entitlement.operator.event'].search([('entitlement_id', '=', self.target.id)]))
+            self._post(fields)
+
+    def test_member_browser_confirm_receipt_exact_retry_and_late(self):
+        policy = self._policy()
+        self._policy(self.other.distribution_id)
+        self._login()
+        with self._clock():
+            form = self._form()
+        with self._clock(policy.skip_cutoff_utc):
+            late = self._post(dict(form, request_id=str(uuid.uuid4()))).headers['Location']
+        code = '''
+(async () => {
+    const root = document.querySelector('#csa-confirmation');
+    if (!root || !root.textContent.includes('not physical donation') || window.csaInjected) throw Error('unsafe confirmation');
+    const form = root.querySelector('form');
+    const payload = new URLSearchParams(new FormData(form));
+    const first = await fetch(form.action, {method:'POST', body:payload});
+    if (!first.ok || !(await first.text()).includes('accepted')) throw Error('no accepted receipt');
+    const retry = await fetch(form.action, {method:'POST', body:payload});
+    if (!retry.ok || retry.url !== first.url) throw Error('retry changed receipt');
+    const historical = await fetch(LATE_URL);
+    if (!(await historical.text()).includes('cutoff_reached')) throw Error('late denial absent');
+    const current = await fetch(form.action.replace('/disposition',''));
+    if ((await current.text()).includes('class="csa-disposition-form"')) throw Error('terminal form visible');
+    console.log('CSA_ACTION_BROWSER_OK');
+    console.log('test successful');
+})().catch(e => { console.error(e); });
+'''.replace('LATE_URL', json.dumps(late))
+        with self._clock():
+            self.browser_js('/my/csa/entitlements/' + str(self.other.id), code, login=self.member.login, ready='document.querySelector("#csa-confirmation")', timeout=90, success_signal='CSA_ACTION_BROWSER_OK')
+        self.assertEqual(self.other.state, 'skipped')
+
+    def test_native_allocation_eligibility_and_stock_fulfillment_close(self):
+        self._policy()
+        self._login()
+        allocation = self.env['csa.allocation'].create({'distribution_id': self.target.distribution_id.id})
+        before = allocation._eligible_entitlements()
+        with self._clock():
+            self._post(self._form())
+        self.assertEqual(set(allocation._eligible_entitlements().ids), set((before - self.target).ids))
+        self.assertFalse(allocation.line_ids)
+        second = self.env['csa.membership'].create({'partner_id': self.member.partner_id.id, 'share_plan_id': self.plan.id})
+        second._generate_entitlements()
+        eligible = second.entitlement_ids.filtered(lambda e: e.distribution_id == self.target.distribution_id)
+        product = self.env['product.template'].create({'name': 'SYNTHETIC action produce', 'is_storable': True, 'tracking': 'lot'}).product_variant_id
+        lot = self.env['stock.lot'].create({'name': 'SYNTHETIC action lot', 'product_id': product.id, 'company_id': self.env.company.id})
+        availability = self.env['csa.harvest.availability.line'].create({'allocation_id': allocation.id, 'product_id': product.id,
+            'lot_id': lot.id, 'quantity': 100, 'product_uom_id': product.uom_id.id})
+        line = self.env['csa.allocation.line'].create({'allocation_id': allocation.id, 'availability_line_id': availability.id,
+            'share_plan_id': self.plan.id, 'quantity': 1, 'product_uom_id': product.uom_id.id})
+        self.target.distribution_id.with_user(self.manager).action_lock_members()
+        allocation.with_user(self.manager).action_propose()
+        allocation.with_user(self.manager).action_approve()
+        line_snapshot = line.read()[0]
+        allocation.with_user(self.manager).action_generate_stock_fulfillment()
+        self.assertFalse(self.env['csa.stock.fulfillment'].search([('entitlement_id', '=', self.target.id)]))
+        self.assertTrue(self.env['csa.stock.fulfillment'].search([('entitlement_id', '=', eligible.id)]))
+        self.assertEqual(line.read()[0], line_snapshot)
+        # Test-only corrupt open-state fixture proves fulfillment itself closes
+        # eligibility and configuration, not merely an already hidden button.
+        self.target.distribution_id._write_authorized({'state': 'open', 'member_locked_by_id': False, 'member_locked_at': False})
+        with self._clock():
+            fields = dict(action='skip', request_id=str(uuid.uuid4()), policy_revision='1')
+            self._login()
+            fields['csrf_token'] = self._csrf_token()
+            receipt_page = self._get(self._post(fields, target=eligible).headers['Location'])
+            self.assertIn('operationally_closed', receipt_page.text)
+
+    def _csrf_token(self):
+        # Native session token can be obtained from an actionable unrelated date.
+        self._policy(self.other.distribution_id)
+        return self._form(self.other)['csrf_token']

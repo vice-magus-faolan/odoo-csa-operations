@@ -33,22 +33,7 @@ class CsaEntitlement(models.Model):
 
     @api.model
     def _member_portal_scope(self):
-        # Read the ORIGINAL UID's configured identity, never env.company/context.
-        user = self.env.user
-        if not user.active or user._is_public() or not user.has_group("base.group_portal"):
-            raise AccessError("CSA member adapter unavailable")
-        if user.has_group("base.group_user"):
-            raise AccessError("CSA member adapter unavailable")
-        raw = self.env["ir.config_parameter"].sudo().get_param("csa_portal.company_id", "")
-        if not re.fullmatch(r"[1-9][0-9]{0,9}", raw):
-            return None
-        company_id = int(raw)
-        if company_id > MAX_ID or company_id not in user.company_ids.ids:
-            return None
-        # company_ids is the original user's stored authorization, not allowed_company_ids.
-        if not self.env["res.company"].sudo().browse(company_id).exists():
-            return None
-        return user.partner_id.id, company_id
+        return self._member_action_scope()
 
     @api.model
     def _member_membership_domain(self, partner_id, company_id):
@@ -95,7 +80,7 @@ class CsaEntitlement(models.Model):
 
     @api.model
     def _member_entitlement_scalars(self, record):
-        return {
+        result = {
             "reference": f"/my/csa/entitlements/{record.id}",
             "distribution_date": str(record.distribution_date),
             "distribution_state": record.distribution_id.state,
@@ -107,6 +92,32 @@ class CsaEntitlement(models.Model):
             "outcome_label": str(record._member_portal_outcome_label()),
             "action_availability": "unavailable",
         }
+        policy = record.distribution_id.member_policy_id
+        if policy and policy._valid_for(record):
+            from odoo.addons.csa_distribution.models.csa_member_policy import cutoff_display
+
+            now = self.env['csa.member.action.policy']._utc_now()
+            allowed = [action for action in ('skip', 'donation_intent')
+                       if not record._member_action_denial(action, policy.revision, now)]
+            result.update(action_availability=','.join(allowed) or 'unavailable',
+                          policy_revision=policy.revision, business_tz=policy.business_tz,
+                          skip_cutoff_display=cutoff_display(policy.skip_cutoff_utc, policy.business_tz)[0] or 'Unavailable',
+                          donation_intent_cutoff_display=cutoff_display(policy.donation_intent_cutoff_utc, policy.business_tz)[0] or 'Unavailable')
+        return result
+
+    @api.model
+    def _member_confirmation(self, entitlement_id):
+        record = self._member_action_target(entitlement_id, self._member_action_scope())
+        policy = record.distribution_id.member_policy_id
+        if not policy or not policy._valid_for(record):
+            return None
+        now = record.env['csa.member.action.policy']._utc_now()
+        from odoo.addons.csa_distribution.models.csa_member_policy import cutoff_display
+
+        return {'revision': policy.revision, 'business_tz': policy.business_tz,
+                'actions': [{'action': action, 'denial': record._member_action_denial(action, policy.revision, now),
+                             'cutoff': cutoff_display(policy[action + '_cutoff_utc'], policy.business_tz)[0] or 'Unavailable'}
+                            for action in ('skip', 'donation_intent')]}
 
     @api.model
     def _member_entitlement_domain(self, partner_id, company_id, filter=None):

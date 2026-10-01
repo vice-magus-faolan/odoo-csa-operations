@@ -46,11 +46,29 @@
         <t t-call="portal.portal_layout">
             <section id="csa-content">
                 <h1>CSA memberships</h1>
-                <p>Read-only information. Member changes are unavailable.</p>
+                <p>Dated commitments and historical facts. No credits, refunds, makeup, physical donation or delivery are created by a member request.</p>
                 <p>Pickup details are unavailable here; contact the farm through your existing guidance. Site names do not publish host contact or address details.</p>
                 <div t-if="memberships and not memberships['available']" class="alert alert-info">CSA information is unavailable for this account.</div>
                 <t t-if="membership" t-call="csa_portal.csa_membership_fields"/>
                 <t t-if="entitlement" t-call="csa_portal.csa_entitlement_fields"/>
+                <section t-if="entitlement" id="csa-confirmation">
+                    <p t-if="not confirmation">Member changes are unavailable: no valid approved policy.</p>
+                    <t t-if="confirmation">
+                        <p>Confirmation for <t t-out="entitlement['distribution_date']"/> at <t t-out="entitlement['effective_site_name']"/>. Policy revision <t t-out="confirmation['revision']"/>.</p>
+                        <p>Skip means no ordinary pickup for this date. Donation intent records intent only, not physical donation or delivery. Neither provides money or a replacement. Ask staff through existing guidance about correction; there is no member withdrawal.</p>
+                        <t t-foreach="confirmation['actions']" t-as="offer">
+                            <p><t t-out="offer['action']"/> cutoff: <t t-out="offer['cutoff']"/>.</p>
+                            <p t-if="offer['denial']" class="csa-action-denied">Unavailable: <t t-out="offer['denial']"/>.</p>
+                            <form t-else="" class="csa-disposition-form" method="post" t-att-action="entitlement['reference'] + '/disposition'">
+                                <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                                <input type="hidden" name="request_id" t-att-value="request_id"/>
+                                <input type="hidden" name="action" t-att-value="offer['action']"/>
+                                <input type="hidden" name="policy_revision" t-att-value="confirmation['revision']"/>
+                                <button type="submit" class="btn btn-primary" t-att-data-csa-action="offer['action']">Confirm <t t-out="offer['action']"/> for this date</button>
+                            </form>
+                        </t>
+                    </t>
+                </section>
                 <section t-if="memberships and memberships['available']" id="csa-memberships">
                     <h2>Memberships</h2>
                     <p>Membership window count: <span id="csa-membership-count" t-out="memberships['window_count']"/> (maximum 20,000 records).</p>
@@ -83,6 +101,27 @@
                     <p t-if="not entitlements['items']">No generated commitments on this page.</p>
                     <t t-set="pager" t-value="entitlement_pager"/><t t-call="portal.pager"/>
                 </section>
+            </section>
+        </t>
+    </template>
+    <template id="csa_receipt_page" name="Own immutable CSA result">
+        <t t-call="portal.portal_layout">
+            <section id="csa-receipt">
+                <h1>CSA request result</h1>
+                <p>Historical decision, not current eligibility or proof of physical donation, delivery, credit or refund.</p>
+                <dl>
+                    <dt>Reference</dt><dd t-out="receipt['receipt_reference']"/>
+                    <dt>Action</dt><dd t-out="receipt['action']"/>
+                    <dt>Outcome</dt><dd id="csa-receipt-outcome" t-out="receipt['outcome']"/>
+                    <dt>Denial</dt><dd t-out="receipt['denial_code']"/>
+                    <dt>Decision</dt><dd t-out="receipt['decision_at_display']"/>
+                    <dt>Distribution date</dt><dd t-out="receipt['distribution_date']"/>
+                    <dt>Effective site</dt><dd t-out="receipt['effective_site_name']"/>
+                    <dt>Historical cutoff</dt><dd t-out="receipt['cutoff_display']"/>
+                </dl>
+                <p t-if="receipt['reversed']">The accepted disposition was subsequently reversed by an authorized operator. This receipt does not reapply it.</p>
+                <p>Acceptance may have been superseded by cancellation or correction. Check your current calendar. A lost response is unknown until this receipt or an identical retry confirms the result.</p>
+                <a href="/my/csa?filter=history">Current calendar and history</a>
             </section>
         </t>
     </template>

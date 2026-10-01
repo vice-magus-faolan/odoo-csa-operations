@@ -6,7 +6,7 @@ from unittest.mock import patch
 from lxml import html
 
 from odoo import Command
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase
 
@@ -262,8 +262,11 @@ class TestCsaPortalReadonly(HttpCase):
         self.env["csa.distribution"].create([{
             "season_id": season.id, "distribution_date": self.today + timedelta(days=offset),
         } for offset in (-23, -22, -21, 60, 61, 62)])
-        # Ordinary permitted same-company retarget leaves old dates incoherent.
-        self.own.write({"share_plan_id": plan.id})
+        # Action-stage gate now refuses new cross-season incoherence. Preserve
+        # read protection for retained corrupt history via explicit test seam.
+        with self.assertRaises(ValidationError):
+            self.own.write({"share_plan_id": plan.id})
+        self.own._write_authorized({"share_plan_id": plan.id})
         self.own._generate_entitlements()
         valid = self.own.entitlement_ids - old
         self.assertEqual(len(valid), 6)
@@ -294,14 +297,14 @@ class TestCsaPortalReadonly(HttpCase):
             self.assertTrue(control["additional_history"])
             # No explicit flush/cache invalidation: native field SQL to_flush
             # must see the pending related season recomputation before SELECT.
-            (self.own | self.second).write({"share_plan_id": plan.id})
+            (self.own | self.second)._write_authorized({"share_plan_id": plan.id})
             for filter in ("upcoming", "history"):
                 result = self._projection("entitlements", filter=filter)
                 self.assertEqual(result["window_count"], 0)
                 self.assertEqual(result["items"], [])
                 self.assertFalse(result["additional_history"])
             self.assertEqual(self._projection("entitlement", target_id=self.entitlement.id)["items"], [])
-            (self.own | self.second).write({"share_plan_id": self.plan.id})
+            (self.own | self.second)._write_authorized({"share_plan_id": self.plan.id})
             restored = self._projection("entitlements")
             self.assertEqual(restored["window_count"], 2)
             self.assertTrue(restored["additional_history"])
@@ -406,7 +409,9 @@ class TestCsaPortalReadonly(HttpCase):
 
     def test_incoherent_parents_fail_closed_without_relation_leaks(self):
         other_season, _, other_plan = self._farm(self.company, "PRIVATE retargeted season")
-        self.own.write({"share_plan_id": other_plan.id})
+        with self.assertRaises(ValidationError):
+            self.own.write({"share_plan_id": other_plan.id})
+        self.own._write_authorized({"share_plan_id": other_plan.id})
         self._login()
         self._get(f"/my/csa/entitlements/{self.entitlement.id}", 404)
         commitments = self._projection("entitlements")

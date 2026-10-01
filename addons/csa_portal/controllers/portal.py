@@ -1,8 +1,12 @@
-"""Native portal navigation and tokenless, read-only CSA routes."""
+"""Native portal reads and narrowly scoped tokenless member form submissions."""
+import re
+import uuid
+
 from odoo import http
 from odoo.addons.portal.controllers.portal import CustomerPortal, pager
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, LockError, ValidationError
 from odoo.http import request
+from odoo.addons.csa_distribution.models.csa_member_request import MemberPayloadConflict, canonical_uuid
 
 from ..models.csa_entitlement import PAGE_SIZE, normalized_page
 
@@ -114,5 +118,56 @@ class CsaPortal(CustomerPortal):
             return self._denied()
         values = self._values()
         values.update(membership=None, entitlement=projection["items"][0],
-                      memberships=None, entitlements=None)
+                      memberships=None, entitlements=None,
+                      confirmation=request.env["csa.entitlement"]._member_confirmation(entitlement_id),
+                      request_id=str(uuid.uuid4()))
         return self._private(request.render("csa_portal.csa_page", values))
+
+    def _submission(self):
+        form = request.httprequest.form
+        if request.httprequest.args or request.httprequest.files:
+            raise ValidationError('Invalid CSA form')
+        if request.httprequest.mimetype != 'application/x-www-form-urlencoded':
+            raise ValidationError('Invalid CSA form')
+        expected = {'csrf_token', 'request_id', 'action', 'policy_revision'}
+        if set(form) != expected or any(len(form.getlist(key)) != 1 for key in form):
+            raise ValidationError('Invalid CSA form')
+        canonical_uuid(form['request_id'])
+        revision = form['policy_revision']
+        if not re.fullmatch(r'[1-9][0-9]{0,9}', revision) or int(revision) > 2147483647:
+            raise ValidationError('Invalid CSA revision')
+        if form['action'] not in {'skip', 'donation_intent'}:
+            raise ValidationError('Invalid CSA action')
+        return form['action'], form['request_id'], int(revision)
+
+    @http.route('/my/csa/entitlements/<int:entitlement_id>/disposition', type='http', auth='user',
+                methods=['POST'], csrf=True, readonly=False, website=True)
+    def csa_disposition(self, entitlement_id, **kw):
+        try:
+            action, request_id, revision = self._submission()
+            reference = request.env['csa.entitlement']._submit_member_disposition(
+                entitlement_id, action, request_id, revision)
+        except MemberPayloadConflict:
+            return self._private(request.make_response('CSA request identity conflicts. Do not change an existing request.', status=409))
+        except LockError:
+            return self._private(request.make_response('CSA is busy. No result recorded. Retry the identical request ID.', status=409))
+        except ValidationError:
+            return self._denied(400)
+        except AccessError:
+            return self._denied()
+        return self._private(request.redirect('/my/csa/receipts/' + reference, code=303))
+
+    @http.route('/my/csa/receipts/<string:receipt_reference>', type='http', auth='user',
+                methods=['GET'], csrf=True, readonly=True, website=True)
+    def csa_receipt(self, receipt_reference, **kw):
+        try:
+            if request.httprequest.args:
+                raise ValidationError('Invalid CSA receipt query')
+            receipt = request.env['csa.entitlement']._get_member_receipt(receipt_reference)
+        except ValidationError:
+            return self._denied(400)
+        except AccessError:
+            return self._denied()
+        values = self._values()
+        values['receipt'] = receipt
+        return self._private(request.render('csa_portal.csa_receipt_page', values))
