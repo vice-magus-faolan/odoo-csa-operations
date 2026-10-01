@@ -292,3 +292,43 @@ class TestCsaMemberActions(TransactionCase):
         self.assertEqual(self.season.member_gate_revision, before)
         self.assertFalse(self.env['csa.member.request.receipt'].search([('entitlement_id', '=', self.target.id)]))
         self.assertFalse(self.env['csa.entitlement.operator.event'].search([('entitlement_id', '=', self.target.id)]))
+
+    def test_parent_season_coherence_before_submission_replay_and_receipt(self):
+        policy = self._policy()
+        alternate = self.env['csa.season'].create({
+            'name': 'SYNTHETIC mismatched action season', 'date_start': self.now.date(),
+            'date_end': self.now.date() + timedelta(days=100), 'state': 'active',
+        })
+        scope = (self.member.partner_id.id, self.company.id)
+        self.assertTrue(self.target._member_action_coherent(scope))
+        self.assertTrue(policy._valid_for(self.target))
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            self.plan.write({'season_id': alternate.id})
+        self.env.flush_all()
+        # Test-owned SQL preserves mismatched stored parents without changing
+        # the production ORM's identity protections or adding a repair path.
+        self.cr.execute('UPDATE csa_share_plan SET season_id=%s WHERE id=%s', [alternate.id, self.plan.id])
+        self.env.invalidate_all()
+        self.assertNotEqual(self.membership.season_id, self.plan.season_id)
+        self.assertFalse(self.target._member_action_coherent(scope))
+        self.assertFalse(policy._valid_for(self.target))
+        before = (self.season.read(), self.membership.read(), self.target.distribution_id.read(), self.target.read())
+        key = str(uuid.uuid4())
+        for action in ('skip', 'donation_intent'):
+            with self.assertRaises(AccessError):
+                self._submit(action=action, request_id=key)
+        self.assertEqual(before, (self.season.read(), self.membership.read(), self.target.distribution_id.read(), self.target.read()))
+        self.assertFalse(self.env['csa.member.request.receipt'].search([('entitlement_id', '=', self.target.id)]))
+        self.assertFalse(self.env['csa.entitlement.operator.event'].search([('entitlement_id', '=', self.target.id)]))
+        self.cr.execute('UPDATE csa_share_plan SET season_id=%s WHERE id=%s', [self.season.id, self.plan.id])
+        self.env.invalidate_all()
+        with self._clock():
+            receipt = self._submit(request_id=key)
+        self.cr.execute('UPDATE csa_share_plan SET season_id=%s WHERE id=%s', [alternate.id, self.plan.id])
+        self.env.invalidate_all()
+        before = (self.season.read(), self.membership.read(), self.target.distribution_id.read(), self.target.read(), receipt.read())
+        with self.assertRaises(AccessError):
+            self._submit(request_id=key)
+        with self.assertRaises(AccessError):
+            self.env['csa.entitlement'].with_user(self.member)._get_member_receipt(receipt.receipt_reference)
+        self.assertEqual(before, (self.season.read(), self.membership.read(), self.target.distribution_id.read(), self.target.read(), receipt.read()))

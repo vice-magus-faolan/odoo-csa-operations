@@ -263,6 +263,66 @@ class TestCsaPortalActions(HttpCase):
     def test_http_skip_validation_fault_atomic_recovery_replay(self):
         self._assert_http_controlled_rollback('skip', ValidationError, 400)
 
+    def _set_synthetic_plan_season(self, season):
+        # Test-owned retained corruption, not a supported identity-write API.
+        # SQL intentionally leaves the membership's stored season unchanged.
+        self.env.flush_all()
+        self.env.cr.execute('UPDATE csa_share_plan SET season_id=%s WHERE id=%s', [season.id, self.plan.id])
+        self.env.invalidate_all()
+
+    def _assert_http_parent_season_coherence(self, action):
+        policy = self._policy()
+        alternate = self.env['csa.season'].create({
+            'name': 'SYNTHETIC mismatched HTTP season', 'date_start': date.today(),
+            'date_end': date.today() + timedelta(days=90), 'state': 'active',
+        })
+        self._login()
+        with self._clock():
+            fields = self._form(action=action)
+            missing = self._post(fields, target=self.env['csa.entitlement'].browse(2147483647), status=404)
+            self._set_synthetic_plan_season(alternate)
+            self.assertNotEqual(self.own.season_id, self.plan.season_id)
+            self.assertFalse(policy._valid_for(self.target))
+            self.assertFalse(self.target._member_action_coherent((self.member.partner_id.id, self.env.company.id)))
+            before = self._decision_snapshot()
+            self.assertEqual(self._post(fields, status=404).content, missing.content)
+            self.assertEqual(self._get('/my/csa/entitlements/' + str(self.target.id), 404).content, missing.content)
+            self.env.invalidate_all()
+            self.assertEqual(self._decision_snapshot(), before)
+            self.assertFalse(self.env['csa.member.request.receipt'].search([('entitlement_id', '=', self.target.id)]))
+            self.assertFalse(self.env['csa.entitlement.operator.event'].search([('entitlement_id', '=', self.target.id)]))
+
+            self._set_synthetic_plan_season(self.season)
+            self.assertTrue(policy._valid_for(self.target))
+            location = self._post(fields).headers['Location']
+            result = 'skipped' if action == 'skip' else 'donation_intent'
+            self.assertEqual(self.target.state, result)
+            self.assertEqual(self.env['csa.member.request.receipt'].search_count([('entitlement_id', '=', self.target.id)]), 1)
+            self.assertEqual(self.env['csa.entitlement.operator.event'].search_count([('entitlement_id', '=', self.target.id)]), 1)
+            self._get(location)
+
+            self._set_synthetic_plan_season(alternate)
+            before = self._decision_snapshot()
+            self.assertEqual(self._post(fields, status=404).content, missing.content)
+            self.assertEqual(self._post(dict(fields, request_id=str(uuid.uuid4())), status=404).content, missing.content)
+            unknown_receipt = self._get('/my/csa/receipts/' + str(uuid.uuid4()), 404)
+            self.assertEqual(self._get(location, 404).content, unknown_receipt.content)
+            self.env.invalidate_all()
+            self.assertEqual(self._decision_snapshot(), before)
+
+            self._set_synthetic_plan_season(self.season)
+            before = self._decision_snapshot()
+            self.assertEqual(self._post(fields).headers['Location'], location)
+            self._get(location)
+            self.env.invalidate_all()
+            self.assertEqual(self._decision_snapshot(), before)
+
+    def test_http_skip_parent_season_coherence_submission_replay_receipt(self):
+        self._assert_http_parent_season_coherence('skip')
+
+    def test_http_donation_parent_season_coherence_submission_replay_receipt(self):
+        self._assert_http_parent_season_coherence('donation_intent')
+
     def test_http_skip_access_fault_atomic_recovery_replay(self):
         self._assert_http_controlled_rollback('skip', AccessError, 404)
 

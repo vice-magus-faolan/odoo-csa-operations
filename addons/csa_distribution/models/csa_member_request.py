@@ -168,6 +168,7 @@ class CsaEntitlement(models.Model):
                    membership.drop_site_id, membership.share_plan_id.default_drop_site_id)
         return bool(membership.partner_id.id == partner_id
                     and all(p.company_id.id == company_id for p in parents)
+                    and membership.share_plan_id.season_id == membership.season_id
                     and membership.season_id == self.distribution_id.season_id
                     and (not self.drop_site_override_id or self.drop_site_override_id.company_id.id == company_id))
 

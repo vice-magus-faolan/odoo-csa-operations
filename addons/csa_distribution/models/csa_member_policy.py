@@ -208,6 +208,8 @@ class CsaMemberActionPolicy(models.Model):
         return bool(
             self.distribution_id == entitlement.distribution_id
             and self.season_id == entitlement.membership_id.season_id
+            and self.season_id == entitlement.membership_id.share_plan_id.season_id
+            and self.season_id == entitlement.distribution_id.season_id
             and self.company_id == entitlement.company_id
             and self.business_tz == self.season_id.member_business_tz
             and entitlement.membership_id.share_plan_id in self.allowed_share_plan_ids
