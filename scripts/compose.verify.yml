@@ -15,6 +15,9 @@ services:
       - postgres-data:/var/lib/postgresql/data
     mem_limit: 768m
     cpus: 0.75
+    # Native registry installs need parallel-query DSM beyond Docker's 64 MiB.
+    # This tmpfs ceiling remains inside the unchanged 768 MiB memory limit.
+    shm_size: 256m
   odoo:
     image: ${CSA_TEST_IMAGE:?The verifier supplies an immutable test image ID}
     environment:

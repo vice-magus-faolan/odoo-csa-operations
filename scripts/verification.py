@@ -30,6 +30,9 @@ LANE_BRANCH = "feature/t_78e8666f-cycle-4-member-portal"
 LANE_PROJECT = "odoo-csa-c4-78e8666f"
 CANONICAL = "/srv/projects/odoo-csa-operations"
 ADDONS_PATH = "/usr/lib/python3/dist-packages/odoo/addons,/mnt/extra-addons"
+DATABASE_IMAGE = "postgres@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94"
+DATABASE_SHM_BYTES = 256 * 1024 ** 2
+DATABASE_SHM_FREE_BYTES = 128 * 1024 ** 2
 
 
 def database_identifier(name):
@@ -102,6 +105,18 @@ def marker(output, prefix):
     if len(lines) != 1:
         raise ValueError(f"Missing or duplicate evidence signal {prefix}")
     return json.loads(lines[0])
+
+
+def database_shared_memory(output):
+    """Check real tmpfs capacity, not merely Docker's configured ceiling."""
+    rows = output.splitlines()
+    if len(rows) != 2 or rows[0].split() != ["1B-blocks", "Avail"]:
+        raise ValueError("Missing database shared-memory filesystem evidence")
+    size, available = map(int, rows[1].split())
+    if size != DATABASE_SHM_BYTES or not DATABASE_SHM_FREE_BYTES <= available <= size:
+        raise ValueError("Insufficient or unexpected database shared-memory capacity")
+    return {"size_bytes": size, "available_bytes": available,
+            "minimum_available_bytes": DATABASE_SHM_FREE_BYTES}
 
 
 class Verifier:
@@ -180,8 +195,12 @@ class Verifier:
 
     def capacity_preflight(self):
         available = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())
-        if int(available["MemAvailable"].split()[0]) < 4 * 1024 ** 2 or shutil.disk_usage(self.root).free < 10 * 1024 ** 3:
+        memory_bytes = int(available["MemAvailable"].split()[0]) * 1024
+        disk_bytes = shutil.disk_usage(self.root).free
+        if memory_bytes < 4 * 1024 ** 3 or disk_bytes < 10 * 1024 ** 3:
             raise ValueError("Insufficient capacity: require 4 GiB available RAM and 10 GiB disk")
+        self.checks["capacity"] = {"passed": True, "available_memory_bytes": memory_bytes,
+                                   "free_disk_bytes": disk_bytes}
 
     def preflight(self):
         self.source_preflight()
@@ -205,6 +224,7 @@ class Verifier:
         self.db_id = self.compose_run("db-id", ["ps", "-q", "db"]).strip()
         db = self.inspect("db-identity", self.db_id)
         self.validate_database_container(db)
+        self.database_capacity_probe(db)
         self.sql("database-list", "postgres", "SELECT datname FROM pg_database ORDER BY datname")
         self.checks["runtime"] = {"passed": False}
 
@@ -217,9 +237,21 @@ class Verifier:
             raise ValueError("Database health/network identity mismatch")
         if host["Memory"] != 768 * 1024 ** 2 or host["NanoCpus"] != 750000000:
             raise ValueError("Missing database resource bounds")
+        if host.get("ShmSize") != DATABASE_SHM_BYTES or info["Config"].get("Image") != DATABASE_IMAGE:
+            raise ValueError("Wrong database shared-memory bound or pinned image")
         volumes = [item["Name"] for item in info["Mounts"] if item["Type"] == "volume"]
         if volumes != [self.project + "_postgres-data"]:
             raise ValueError("Unexpected database volume")
+
+    def database_capacity_probe(self, info):
+        output = self.compose_run("db-shared-memory", ["exec", "--no-TTY", "db",
+                                  "df", "--block-size=1", "--output=size,avail", "/dev/shm"])
+        self.checks["database-runtime"] = {
+            "passed": True, "evidence_output": "db-shared-memory.log",
+            "container": info["Id"], "image": info["Image"], "image_reference": DATABASE_IMAGE,
+            "memory_limit_bytes": info["HostConfig"]["Memory"],
+            "shared_memory": database_shared_memory(output),
+        }
 
     def existing_service_identity(self):
         ids = subprocess.check_output(["docker", "ps", "-aq", "--filter", "label=com.docker.compose.project=odoo-csa-cycle1"], text=True).split()

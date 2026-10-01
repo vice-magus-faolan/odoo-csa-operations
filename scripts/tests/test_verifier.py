@@ -5,11 +5,13 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_modules import ORIGINAL_DEPENDENCIES, PORTAL_DEPENDENCIES, approved_modules, check_manifest
-from verification import Verifier, assert_mounts, database_identifier, require_new_database, test_results
+from verification import (DATABASE_IMAGE, DATABASE_SHM_BYTES, DATABASE_SHM_FREE_BYTES,
+                          Verifier, assert_mounts, database_identifier, database_shared_memory,
+                          require_new_database, test_results)
 from upgrade_fixture import snapshot
 
 
@@ -160,16 +162,25 @@ class TestVerifierGuards(unittest.TestCase):
     def test_wrong_database_scope_and_bounds_rejected(self):
         verifier = Verifier.__new__(Verifier)
         verifier.project = "isolated"
-        info = {"Config": {"Labels": {"com.docker.compose.project": "isolated", "com.docker.compose.service": "db"}},
+        info = {"Config": {"Image": DATABASE_IMAGE, "Labels": {"com.docker.compose.project": "isolated", "com.docker.compose.service": "db"}},
                 "State": {"Health": {"Status": "healthy"}},
-                "HostConfig": {"Memory": 768 * 1024 ** 2, "NanoCpus": 750000000, "PortBindings": {}},
+                "HostConfig": {"Memory": 768 * 1024 ** 2, "NanoCpus": 750000000, "PortBindings": {}, "ShmSize": DATABASE_SHM_BYTES},
                 "Mounts": [{"Type": "volume", "Name": "isolated_postgres-data"}]}
         verifier.validate_database_container(info)
-        for key, value in (("PortBindings", {"5432/tcp": [{}]}), ("Memory", 0), ("NanoCpus", 0)):
+        for key, value in (("PortBindings", {"5432/tcp": [{}]}), ("Memory", 0), ("NanoCpus", 0),
+                           ("ShmSize", 64 * 1024 ** 2), ("ShmSize", 0), ("ShmSize", 1024 ** 3)):
             bad = copy.deepcopy(info)
             bad["HostConfig"][key] = value
             with self.assertRaises(ValueError):
                 verifier.validate_database_container(bad)
+        bad = copy.deepcopy(info)
+        bad["HostConfig"].pop("ShmSize")
+        with self.assertRaises(ValueError):
+            verifier.validate_database_container(bad)
+        bad = copy.deepcopy(info)
+        bad["Config"]["Image"] = "postgres:latest"
+        with self.assertRaises(ValueError):
+            verifier.validate_database_container(bad)
         info["Mounts"][0]["Name"] = "odoo-csa-cycle1_postgres-data"
         with self.assertRaises(ValueError):
             verifier.validate_database_container(info)
@@ -191,3 +202,51 @@ class TestVerifierGuards(unittest.TestCase):
         info["Mounts"][2]["Name"] = "odoo-csa-cycle1_odoo-data"
         with self.assertRaises(ValueError):
             assert_mounts(info, Path("/source"), Path("/scripts"), "isolated")
+
+    def test_database_tmpfs_capacity_bounds_and_malformed_evidence(self):
+        header = "1B-blocks Avail\n"
+        for available in (DATABASE_SHM_FREE_BYTES, DATABASE_SHM_BYTES):
+            result = database_shared_memory(header + f"{DATABASE_SHM_BYTES} {available}\n")
+            self.assertEqual(result["available_bytes"], available)
+        for output in ("", header, header + "invalid 123", header + "123",
+                       header + f"{64 * 1024 ** 2} {64 * 1024 ** 2}",
+                       header + f"{DATABASE_SHM_BYTES} {DATABASE_SHM_FREE_BYTES - 1}",
+                       header + f"{DATABASE_SHM_BYTES} {DATABASE_SHM_BYTES + 1}"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                database_shared_memory(output)
+
+    def test_database_capacity_probe_records_actual_identity_and_fails_closed(self):
+        verifier = Verifier.__new__(Verifier)
+        verifier.checks = {}
+        verifier.compose_run = MagicMock(return_value=f"1B-blocks Avail\n{DATABASE_SHM_BYTES} {DATABASE_SHM_BYTES}\n")
+        info = {"Id": "synthetic-db", "Image": "sha256:synthetic", "HostConfig": {"Memory": 768 * 1024 ** 2}}
+        verifier.database_capacity_probe(info)
+        result = verifier.checks["database-runtime"]
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["container"], info["Id"])
+        self.assertEqual(result["image"], info["Image"])
+        self.assertEqual(result["shared_memory"]["size_bytes"], DATABASE_SHM_BYTES)
+        verifier.checks = {}
+        verifier.compose_run.return_value = "1B-blocks Avail\n67108864 67108864\n"
+        with self.assertRaises(ValueError):
+            verifier.database_capacity_probe(info)
+        self.assertNotIn("database-runtime", verifier.checks)
+
+    def test_host_capacity_evidence_and_insufficient_resources(self):
+        verifier = Verifier.__new__(Verifier)
+        verifier.root = self.root
+        verifier.checks = {}
+        with patch("verification.Path.read_text", return_value="MemAvailable: 4194304 kB\n"), \
+                patch("verification.shutil.disk_usage") as usage:
+            usage.return_value.free = 10 * 1024 ** 3
+            verifier.capacity_preflight()
+            self.assertTrue(verifier.checks["capacity"]["passed"])
+            self.assertEqual(verifier.checks["capacity"]["available_memory_bytes"], 4 * 1024 ** 3)
+            usage.return_value.free -= 1
+            with self.assertRaises(ValueError):
+                verifier.capacity_preflight()
+        with patch("verification.Path.read_text", return_value="MemAvailable: 4194303 kB\n"), \
+                patch("verification.shutil.disk_usage") as usage:
+            usage.return_value.free = 10 * 1024 ** 3
+            with self.assertRaises(ValueError):
+                verifier.capacity_preflight()

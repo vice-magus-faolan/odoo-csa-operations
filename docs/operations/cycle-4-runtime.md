@@ -62,8 +62,23 @@ Fresh DBs use unique lowercase validated identifiers and atomic CREATE DATABASE.
 name rejects. Every repeat uses NEW names. No reset/reuse/drop. All test DBs,
 logs, fixtures, stopped containers and project volumes are retained. Capacity
 requires 4 GiB available memory and 10 GiB free disk before starting. PostgreSQL
-is capped at 768 MiB/0.75 CPU, each Odoo/Chrome process at 2 GiB/1.5 CPU and
+is capped at 768 MiB/0.75 CPU with explicit 256 MiB `/dev/shm`, each Odoo/Chrome process at 2 GiB/1.5 CPU and
 256 MiB shared memory. Tests are serial; database has no published port.
+
+The DB tmpfs ceiling is part of, not additional to, its unchanged 768 MiB
+container memory cap. Docker's implicit 64 MiB was exhausted by native registry
+installation parallel-query dynamic shared memory (C4-VERIFY-SHM-001). The
+bounded 256 MiB setting leaves headroom for multiple observed 32 MiB segments;
+it is not an unbounded-memory or production tuning promise. Preflight records
+host RAM/disk and validates DB image, healthy project/service identity, scoped
+volume, unpublished port, CPU/memory limits and exact Docker `ShmSize`. Before
+creating any fresh DB it also reads actual `/dev/shm` size/free bytes and requires
+the exact 256 MiB filesystem with at least 128 MiB free; missing, undersized,
+exhausted or oversized evidence fails closed. `database-runtime` and
+`db-shared-memory.log` preserve this readback in every canonical/probe report.
+Compose may recreate only the approved project's stopped DB container to apply
+this setting; its original named volume, all retained DBs and failed evidence
+remain intact. No legacy Compose or host setting changes are permitted.
 
 ## Identity, browser and truthful discovery
 
