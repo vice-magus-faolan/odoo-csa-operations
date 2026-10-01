@@ -29,6 +29,21 @@ def domain_records(env, name):
     return env[name].with_context(active_test=False).search([], order="id")
 
 
+def snapshot_rows(env, name, fields):
+    """Canonicalize relation membership, not PostgreSQL's incidental row order.
+
+    An x2many read carries IDs, not a persisted ordering contract. Keep every ID
+    and all stored field values; ordered business data remains in stored fields.
+    Many2one pairs and ordinary array/scalar fields must not be reordered.
+    """
+    rows = domain_records(env, name).read(fields)
+    relations = [key for key in fields if env[name]._fields[key].type in {"one2many", "many2many"}]
+    for row in rows:
+        for key in relations:
+            row[key] = sorted(row[key])
+    return rows
+
+
 def snapshot(env, field_contract=None):
     models = sorted(name for name in env.registry if name.startswith("csa.") and not env[name]._transient)
     contracts = field_contract or {}
@@ -39,7 +54,7 @@ def snapshot(env, field_contract=None):
                 if field.store and key not in {"create_date", "write_date", "write_uid", "create_uid", "display_name"}
             )
         contracts.update(NATIVE_FIELDS)
-    data = {name: domain_records(env, name).read(fields) for name, fields in contracts.items()}
+    data = {name: snapshot_rows(env, name, fields) for name, fields in contracts.items()}
     encoded = json.dumps(data, sort_keys=True, default=str, separators=(",", ":"))
     # ORM relational reads use tuples/date objects; emitted JSON uses lists/strings.
     # Compare the identical canonical representation, without dropping any fields.
