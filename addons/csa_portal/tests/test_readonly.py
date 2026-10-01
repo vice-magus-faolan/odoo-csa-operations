@@ -233,6 +233,79 @@ class TestCsaPortalReadonly(HttpCase):
         self.assertTrue(extras.exists())
         self.assertEqual(self._projection()["window_count"], 6)
 
+    def _assert_coherent_window_pages(self, filter, expected, window):
+        references = [f"/my/csa/entitlements/{record.id}" for record in expected[:window]]
+        with patch.object(projection_module, "WINDOW", window), patch.object(projection_module, "PAGE_SIZE", 1):
+            for page in range(1, len(references) + 2):
+                wanted = references[page - 1:page]
+                for target_id in (None, self.own.id):
+                    result = self._projection("entitlements", filter=filter, target_id=target_id, page=page)
+                    self.assertEqual(result["window_count"], len(references))
+                    self.assertEqual(result["additional_history"], len(expected) > window)
+                    self.assertEqual([item["reference"] for item in result["items"]], wanted)
+                for url in (f"/my/csa?filter={filter}&page={page}",
+                            f"/my/csa/memberships/{self.own.id}?filter={filter}&page={page}"):
+                    response = self._get(url)
+                    self.assertEqual(self._links(response, "entitlement"), wanted)
+                    self.assertEqual("Additional records exist" in response.text, len(expected) > window)
+
+    def test_incoherent_prefix_cannot_hide_valid_window_or_fabricate_sentinel(self):
+        self.second.write({"partner_id": self.peer.partner_id.id})
+        old = self.own.entitlement_ids
+        self._login()
+        # Coherent control: same production search, genuinely more than the bound.
+        with patch.object(projection_module, "WINDOW", 2):
+            control = self._projection("entitlements")
+            self.assertEqual(control["window_count"], 2)
+            self.assertTrue(control["additional_history"])
+        season, _, plan = self._farm(self.company, "SYNTHETIC valid suffix")
+        self.env["csa.distribution"].create([{
+            "season_id": season.id, "distribution_date": self.today + timedelta(days=offset),
+        } for offset in (-23, -22, -21, 60, 61, 62)])
+        # Ordinary permitted same-company retarget leaves old dates incoherent.
+        self.own.write({"share_plan_id": plan.id})
+        self.own._generate_entitlements()
+        valid = self.own.entitlement_ids - old
+        self.assertEqual(len(valid), 6)
+        service = self.env["csa.entitlement"].with_user(self.member)
+        scope = service._member_portal_scope()
+        self.assertFalse(any(service._member_entitlement_coherent(record, *scope) for record in old))
+        self.assertTrue(all(service._member_entitlement_coherent(record, *scope) for record in valid))
+        before = self._snapshot()
+        for filter, expected in (
+            ("upcoming", valid.filtered(lambda r: r.distribution_date >= self.today).sorted("distribution_date")),
+            ("history", valid.filtered(lambda r: r.distribution_date < self.today).sorted("distribution_date", reverse=True)),
+        ):
+            # Below, exactly at and above the coherent total: only valid rows
+            # consume the logical window or prove that another row exists.
+            for window in (1, 2, 3, 4):
+                self._assert_coherent_window_pages(filter, expected, window)
+        for record in old:
+            self._get(f"/my/csa/entitlements/{record.id}", 404)
+        for record in valid:
+            self._get(f"/my/csa/entitlements/{record.id}")
+        self.assertEqual(self._snapshot(), before)
+
+    def test_coherent_window_observes_pending_parent_changes_and_empty_control(self):
+        _, _, plan = self._farm(self.company, "SYNTHETIC pending parent")
+        with patch.object(projection_module, "WINDOW", 2):
+            control = self._projection("entitlements")
+            self.assertEqual(control["window_count"], 2)
+            self.assertTrue(control["additional_history"])
+            # No explicit flush/cache invalidation: native field SQL to_flush
+            # must see the pending related season recomputation before SELECT.
+            (self.own | self.second).write({"share_plan_id": plan.id})
+            for filter in ("upcoming", "history"):
+                result = self._projection("entitlements", filter=filter)
+                self.assertEqual(result["window_count"], 0)
+                self.assertEqual(result["items"], [])
+                self.assertFalse(result["additional_history"])
+            self.assertEqual(self._projection("entitlement", target_id=self.entitlement.id)["items"], [])
+            (self.own | self.second).write({"share_plan_id": self.plan.id})
+            restored = self._projection("entitlements")
+            self.assertEqual(restored["window_count"], 2)
+            self.assertTrue(restored["additional_history"])
+
     def test_public_token_only_and_staff_not_member_adapter(self):
         self.authenticate(None, None)
         for url in ("/my/csa", f"/my/csa/memberships/{self.own.id}",

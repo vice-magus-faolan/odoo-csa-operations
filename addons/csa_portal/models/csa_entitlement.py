@@ -5,6 +5,7 @@ import re
 from odoo import api, models
 from odoo.exceptions import AccessError, ValidationError
 from odoo.fields import Domain
+from odoo.tools import SQL
 
 PAGE_SIZE = 20
 MAX_PAGE = 1000
@@ -108,7 +109,7 @@ class CsaEntitlement(models.Model):
         }
 
     @api.model
-    def _member_entitlement_domain(self, partner_id, company_id, filter):
+    def _member_entitlement_domain(self, partner_id, company_id, filter=None):
         domain = [("membership_id." + key, operator, value)
                   for key, operator, value in self._member_membership_domain(partner_id, company_id)]
         domain += [
@@ -118,12 +119,43 @@ class CsaEntitlement(models.Model):
         ]
         # Generated commitments only. Past, cancelled, completed and dispositions
         # are history; draft upcoming commitments are explicitly tentative.
+        domain = Domain(domain) & (
+            Domain("drop_site_override_id", "=", False)
+            | Domain("drop_site_override_id.company_id", "=", company_id)
+        )
+        if filter is None:
+            return domain
         upcoming = self._member_portal_upcoming_domain()
-        return Domain(domain) & (upcoming if filter == "upcoming" else ~upcoming)
+        return domain & (upcoming if filter == "upcoming" else ~upcoming)
+
+    @api.model
+    def _member_projection_sql_field(self, model, query, path):
+        # Paths are fixed below, never request inputs. Native joins and field SQL
+        # preserve identifiers and to_flush metadata for pending ORM changes.
+        alias = model._table
+        parts = path.split(".")
+        for name in parts[:-1]:
+            model, alias = model._fields[name].join(model, alias, query)
+        return model._field_to_sql(alias, parts[-1], query)
+
+    @api.model
+    def _member_coherent_search(self, model, domain, order, comparisons):
+        # Ordinary domains cannot compare two related field values. Add only
+        # these fixed equalities to Odoo's lazy Query BEFORE its SQL LIMIT.
+        # No raw cursor, unbounded Python scan, stored flag or business write.
+        query = model._search(domain, order=order, limit=WINDOW + 1)
+        if query.is_empty():
+            return model.browse()
+        for left, right in comparisons:
+            query.add_where(SQL(
+                "%s = %s", self._member_projection_sql_field(model, query, left),
+                self._member_projection_sql_field(model, query, right),
+            ))
+        return model.browse(query)
 
     @api.model
     def _member_projection_records(self, mode, scope, filter, target_id):
-        partner_id, company_id = scope
+        _, company_id = scope
         # Discard ALL request context; sudo search is fixed owner/company authority
         # evaluation, not a caller-selected browse or model/field/domain API.
         service = self.with_context({"allowed_company_ids": [company_id], "active_test": False,
@@ -134,17 +166,21 @@ class CsaEntitlement(models.Model):
             domain = membership_domain
             if target_id is not None:
                 domain = domain + [("id", "=", target_id)]
-            records = memberships.search(domain, order="start_date desc, id desc", limit=WINDOW + 1)
-            return records.filtered(lambda record: self._member_membership_coherent(record, *scope)), len(records) > WINDOW
-        domain = service._member_entitlement_domain(*scope, filter) if mode == "entitlements" else [
-            ("membership_id.partner_id", "=", partner_id), ("company_id", "=", company_id),
-        ]
+            records = service._member_coherent_search(
+                memberships, domain, "start_date desc, id desc",
+                (("season_id", "share_plan_id.season_id"),),
+            )
+            return records, len(records) > WINDOW
+        domain = service._member_entitlement_domain(*scope, filter if mode == "entitlements" else None)
         if target_id is not None:
             field = "id" if mode == "entitlement" else "membership_id"
             domain = Domain(domain) & Domain(field, "=", target_id)
         order = "distribution_date, id" if filter == "upcoming" else "distribution_date desc, id desc"
-        records = service.search(domain, order=order, limit=WINDOW + 1)
-        return records.filtered(lambda record: self._member_entitlement_coherent(record, *scope)), len(records) > WINDOW
+        records = service._member_coherent_search(service, domain, order, (
+            ("membership_id.season_id", "membership_id.share_plan_id.season_id"),
+            ("distribution_id.season_id", "membership_id.season_id"),
+        ))
+        return records, len(records) > WINDOW
 
     @api.model
     def _member_portal_projection(self, mode="memberships", page=1, filter="upcoming", target_id=None):

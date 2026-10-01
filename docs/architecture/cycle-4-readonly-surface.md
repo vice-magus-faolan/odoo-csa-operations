@@ -51,9 +51,12 @@ No invented pickup windows, support directory or addresses are added.
 
 Page size 20; canonical positive page 1–1000; filters upcoming/history only.
 Membership order is start_date/id descending; entitlement date/id ascending for
-upcoming, descending for history. Each search uses at most 20,001 exact-owned
-candidates, including one sentinel for the 20,000-record technical window;
-coherence checks exclude corrupt parent links before count and page projection.
+upcoming, descending for history. Each search returns at most 20,001 fully
+coherent exact-owned records, including one sentinel for the 20,000-record
+technical window. Owner, company, optional override and parent-season predicates
+all apply BEFORE the SQL limit; invalid candidates cannot consume that window
+or prove additional authorized history. Detail uses the same coherent predicate
+without the upcoming/history filter.
 Counts explicitly describe that window, not a global total or retention rule.
 Additional records trigger assistance wording, never deletion. An empty requested
 page stays empty rather than returning a clamped page's records; native pager
@@ -61,6 +64,27 @@ links may offer existing pages. Membership and global calendar pagers on the
 landing page share its page locator but have separately labeled window counts.
 Membership detail filters calendar to that authorized membership; its pager uses
 fixed detail query URLs, never token/bearer record pagers.
+
+The two parent-season equalities cannot be expressed as ordinary value domains.
+The narrow private search helper augments the native Odoo lazy `_search` Query
+with fixed column-to-column comparisons, using Many2one `join`, `_field_to_sql`
+and `odoo.tools.SQL`. `browse(query)` is the installed native search execution
+path. No caller supplies fields, SQL, joins, models or order; fixed server domains
+still own authorization. Field SQL carries native `to_flush` metadata, including
+pending related recomputations. There is no raw cursor/transaction operation,
+unbounded Python scan, denormalized writable coherence flag or added schema.
+Bounded means bounded returned/materialized rows and constant-size query shape,
+not constant PostgreSQL work independent of data size; indexes remain native.
+
+This is an upgrade-sensitive, justified SQL-expression exception, not a broad
+ORM override. Inspected exact image source: Odoo 19.0-20260908, image
+`sha256:93f584ba0686ef3536dcd2363b348a6c86eb5f840a677a7b64a9edf3053b7e55`;
+`orm/models.py` SHA256 `68b2f57f19dbff2d0a54fc0e0ac14446233cf5b254499fe2004c642cd6e09d6d`,
+`orm/fields_relational.py` `6f54d00c2619c96296f88a0201bc387f562d8cb1f4305e2f2ef2931d65246eb6`,
+`tools/query.py` `df1d0fb75c94ec0cda3e93df62fcd869aaa7756ba87d03902dfdd3edc610fe31`.
+Reinspect these private contracts on framework upgrades. Remove this helper
+when a supported native field-equality domain can express the same predicate;
+do not replace it with post-limit filtering or a wider raw candidate cap.
 
 ## Verification and recovery
 
@@ -78,7 +102,11 @@ private lifecycle write seam and claims no completion workflow.
 
 The bound/sentinel regression runs the production algorithm at a reduced private
 test constant, alongside explicit production 20/1000/20000 assertions; it is not
-a 20,001-row load/performance benchmark. Framework session/auth writes are outside
+a 20,001-row load/performance benchmark. Native regressions include an invalid
+same-owner prefix followed by valid suffix in BOTH sort directions, coherent
+controls, below/equal/above-window totals, global and membership pagination,
+truthful sentinel and empty pages, rejected old detail IDs, no read delta, and
+pending parent retarget/restore without explicit fixture flush. Framework session/auth writes are outside
 the CSA/native/token snapshot and are not claimed absent. Native HttpCase patched
 credentials prove non-admin session behavior, not production password/MFA.
 
