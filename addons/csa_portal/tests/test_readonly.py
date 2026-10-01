@@ -117,6 +117,10 @@ class TestCsaPortalReadonly(HttpCase):
     def _snapshot(self):
         # Include every stored field, technical timestamps and transient CSA records:
         # detects writes that merely restore their predecessor business value.
+        # Native mail.thread queues stock fixture tracking until precommit. Settle
+        # callbacks without committing so BEFORE includes the authorized handoff's
+        # chatter; AFTER still captures any callback caused by a member read.
+        self.cr.precommit.run()
         self.env.flush_all()
         self.env.invalidate_all()
         names = [name for name in self.env.registry if name.startswith("csa.")]
