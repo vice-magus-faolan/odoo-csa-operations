@@ -117,6 +117,8 @@ class TestCsaPortalReadonly(HttpCase):
     def _snapshot(self):
         # Include every stored field, technical timestamps and transient CSA records:
         # detects writes that merely restore their predecessor business value.
+        self.env.flush_all()
+        self.env.invalidate_all()
         names = [name for name in self.env.registry if name.startswith("csa.")]
         names += ["stock.picking", "stock.move", "stock.move.line", "stock.quant", "stock.lot",
                   "stock.picking.batch", "sale.order", "sale.order.line"]
@@ -432,7 +434,7 @@ class TestCsaPortalReadonly(HttpCase):
                 ensure(foreign.status === 404 && foreign.headers.get('Cache-Control') === 'private, no-store', 'foreign disclosure/cache');
                 console.log('CSA_READONLY_BROWSER_OK');
             }})().catch(error => console.error(error));
-        """, login=self.member.login, ready="document.querySelector('.o_portal_my_home')", success_signal="CSA_READONLY_BROWSER_OK")
+        """, login=self.member.login, ready="!!document.querySelector('.o_portal_my_home')", success_signal="CSA_READONLY_BROWSER_OK")
 
     def test_browser_peer_session_has_no_prior_owner_data(self):
         self.browser_js("/my/csa", f"""
@@ -446,4 +448,4 @@ class TestCsaPortalReadonly(HttpCase):
                 ensure(!(await response.text()).includes('Own effective site'), 'prior owner text');
                 console.log('CSA_PEER_BROWSER_OK');
             }})().catch(error => console.error(error));
-        """, login=self.peer.login, ready="document.querySelector('#csa-content')", success_signal="CSA_PEER_BROWSER_OK")
+        """, login=self.peer.login, ready="!!document.querySelector('#csa-content')", success_signal="CSA_PEER_BROWSER_OK")

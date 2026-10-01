@@ -75,7 +75,7 @@ class CsaPortal(CustomerPortal):
         values.update(memberships=memberships, entitlements=entitlements,
                       membership=None, entitlement=None,
                       membership_pager=self._pager(memberships, "/my/csa"),
-                      entitlement_pager=self._pager(entitlements, "/my/csa"), filter=filter)
+                      entitlement_pager=self._pager(entitlements, "/my/csa"), csa_filter=filter)
         return self._private(request.render("csa_portal.csa_page", values))
 
     @http.route("/my/csa/memberships/<int:membership_id>", type="http", auth="user",
@@ -95,7 +95,7 @@ class CsaPortal(CustomerPortal):
         values = self._values()
         membership = projection["items"][0]
         values.update(membership=membership, entitlement=None, memberships=None,
-                      entitlements=entitlements, filter=filter,
+                      entitlements=entitlements, csa_filter=filter,
                       entitlement_pager=self._pager(entitlements, membership["reference"], detail=True))
         return self._private(request.render("csa_portal.csa_page", values))
 
