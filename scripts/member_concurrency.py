@@ -164,14 +164,20 @@ def stale_case(label, writer, expected):
     ready.set()
     def change():
         assert ready.wait(30)
-        with registry.cursor() as cr:
-            e = api.Environment(cr, fixture['manager'], context(fixture))
-            retrying(lambda: writer(e, fixture), e)
-        committed.set()
+        try:
+            with registry.cursor() as cr:
+                e = api.Environment(cr, fixture['manager'], context(fixture))
+                retrying(lambda: writer(e, fixture), e)
+        finally:
+            committed.set()
     with ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(change)
-        assert committed.wait(30), 'Writer commit barrier timed out'
-        future.result(timeout=30)
+        try:
+            assert committed.wait(30), 'Writer commit barrier timed out'
+            future.result(timeout=30)
+        except Exception:
+            stale_cr.close()
+            raise
     def operation():
         attempts.append(1)
         if label == 'cutoff_crosses_retry':
@@ -207,8 +213,9 @@ stale_case('policy_edit_first', lambda e, f: e['csa.member.action.policy'].actio
 def native_generation(e, fixture):
     distribution = e['csa.distribution'].browse(fixture['distributions'][0])
     distribution.action_lock_members()
-    product = e['product.template'].create({'name': 'SYNTHETIC concurrency produce', 'is_storable': True, 'tracking': 'lot'}).product_variant_id
-    lot = e['stock.lot'].create({'name': 'SYNTHETIC concurrency lot', 'product_id': product.id, 'company_id': fixture['company']})
+    # Test-owned catalog fixture, not a product-create grant to the CSA manager.
+    product = e['product.template'].sudo().create({'name': 'SYNTHETIC concurrency produce', 'is_storable': True, 'tracking': 'lot'}).product_variant_id
+    lot = e['stock.lot'].sudo().create({'name': 'SYNTHETIC concurrency lot', 'product_id': product.id, 'company_id': fixture['company']})
     allocation = e['csa.allocation'].create({'distribution_id': distribution.id})
     availability = e['csa.harvest.availability.line'].create({'allocation_id': allocation.id, 'product_id': product.id,
         'lot_id': lot.id, 'quantity': 100, 'product_uom_id': product.uom_id.id})
