@@ -77,12 +77,12 @@ class TestCsaPortalActions(HttpCase):
                 return fields
         self.fail('Required action form unavailable')
 
-    def _post(self, fields, target=None, status=303, query='', headers=None):
+    def _post(self, fields, target=None, status=303, query='', headers=None, framework_rejection=False):
         path = '/my/csa/entitlements/' + str((target or self.target).id) + '/disposition' + query
         body = fields if isinstance(fields, str) else urlencode(fields)
         response = self.url_open(path, data=body, headers=headers or {'Content-Type': 'application/x-www-form-urlencoded'}, method='POST', allow_redirects=False)
         self.assertEqual(response.status_code, status, response.text[:500])
-        if status in (303, 400, 404, 409):
+        if status in (303, 400, 404, 409) and not framework_rejection:
             self.assertEqual(response.headers.get('Cache-Control'), 'private, no-store')
         return response
 
@@ -150,7 +150,8 @@ class TestCsaPortalActions(HttpCase):
                 self._post(dict(fields, **change), status=400)
             self._post(urlencode(fields) + '&action=skip', status=400)
             self._post(fields, query='?company_id=1', status=400)
-            self._post(json.dumps(fields), status=400, headers={'Content-Type': 'application/json'})
+            # Odoo rejects dispatcher-type mismatch before controller headers.
+            self._post(json.dumps(fields), status=400, headers={'Content-Type': 'application/json'}, framework_rejection=True)
             for token in ('', 'invalid'):
                 response = self.url_open('/my/csa/entitlements/' + str(self.target.id) + '/disposition', data=urlencode(dict(fields, csrf_token=token)), headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST', allow_redirects=False)
                 self.assertNotEqual(response.status_code, 303)
@@ -231,7 +232,7 @@ class TestCsaPortalActions(HttpCase):
 })().catch(e => { console.error(e); });
 '''.replace('LATE_URL', json.dumps(late))
         with self._clock():
-            self.browser_js('/my/csa/entitlements/' + str(self.other.id), code, login=self.member.login, ready='document.querySelector("#csa-confirmation")', timeout=90, success_signal='CSA_ACTION_BROWSER_OK')
+            self.browser_js('/my/csa/entitlements/' + str(self.other.id), code, login=self.member.login, ready='!!document.querySelector("#csa-confirmation")', timeout=90, success_signal='CSA_ACTION_BROWSER_OK')
         self.assertEqual(self.other.state, 'skipped')
 
     def test_native_allocation_eligibility_and_stock_fulfillment_close(self):

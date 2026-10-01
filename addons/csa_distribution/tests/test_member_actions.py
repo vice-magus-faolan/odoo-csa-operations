@@ -24,6 +24,9 @@ class TestCsaMemberActions(TransactionCase):
             'company_id': cls.company.id, 'company_ids': [Command.set(cls.company.ids)],
             'group_ids': [Command.set([cls.env.ref('base.group_user').id, cls.env.ref('csa_core.group_csa_manager').id])],
         })
+        stock_user = cls.env.ref('stock.group_stock_user', raise_if_not_found=False)
+        if stock_user:
+            cls.manager.write({'group_ids': [Command.link(stock_user.id)]})
         cls.member = cls.env['res.users'].with_context(no_reset_password=True).create({
             'name': 'SYNTHETIC action member', 'login': 'csa-action-member',
             'company_id': cls.company.id, 'company_ids': [Command.set(cls.company.ids)],
