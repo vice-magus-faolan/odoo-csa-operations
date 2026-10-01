@@ -120,6 +120,9 @@ class TestCsaPortalReadonly(HttpCase):
         # Native mail.thread queues stock fixture tracking until precommit. Settle
         # callbacks without committing so BEFORE includes the authorized handoff's
         # chatter; AFTER still captures any callback caused by a member read.
+        # Recompute batch state first: its deferred tracking must join picking
+        # tracking in this callback pass, not be queued after the snapshot.
+        self.env.flush_all()
         self.cr.precommit.run()
         self.env.flush_all()
         self.env.invalidate_all()
