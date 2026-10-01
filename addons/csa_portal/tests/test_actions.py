@@ -7,6 +7,7 @@ from urllib.parse import urlencode
 
 from lxml import html
 from odoo import Command
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import HttpCase
 
@@ -204,6 +205,72 @@ class TestCsaPortalActions(HttpCase):
             self.assertFalse(self.env['csa.member.request.receipt'].search([('entitlement_id', '=', self.target.id)]))
             self.assertFalse(self.env['csa.entitlement.operator.event'].search([('entitlement_id', '=', self.target.id)]))
             self._post(fields)
+
+    def _decision_snapshot(self):
+        self.env.flush_all()
+        records = (self.season, self.own, self.target.distribution_id, self.target)
+        values = [record.read()[0] for record in records]
+        domain = [('entitlement_id', '=', self.target.id)]
+        for model in ('csa.member.request.receipt', 'csa.entitlement.operator.event'):
+            values.append(self.env[model].search(domain, order='id').read())
+        values.append(self._execution_snapshot())
+        return json.dumps(values, default=str, sort_keys=True)
+
+    def _assert_http_controlled_rollback(self, action, error, status):
+        self._policy()
+        self._login()
+        receipts = self.env['csa.member.request.receipt']
+        original_append = type(receipts)._append_decision
+        faults = []
+
+        def fail_after_append(service, values):
+            receipt = original_append(service, values)
+            service.env.flush_all()
+            # Prove the fault follows all writes, including receipt insertion.
+            faults.append((receipt.result_state, receipt.operator_event_id.id,
+                           receipt.entitlement_id.state, receipt.id))
+            raise error('SYNTHETIC controlled fault after complete decision')
+
+        with self._clock():
+            fields = self._form(action=action)
+            before = self._decision_snapshot()
+            with patch.object(type(receipts), '_append_decision', fail_after_append):
+                self._post(fields, status=status)
+            self.env.invalidate_all()
+            self.assertEqual(self._decision_snapshot(), before)
+            result_state = 'skipped' if action == 'skip' else 'donation_intent'
+            self.assertEqual(len(faults), 1)
+            self.assertEqual(faults[0][0], result_state)
+            self.assertEqual(faults[0][2], result_state)
+            self.assertTrue(faults[0][1])
+            self.assertTrue(faults[0][3])
+            location = self._post(fields).headers['Location']
+            receipt = receipts.search([('request_id', '=', fields['request_id'])])
+            self.assertEqual(len(receipt), 1)
+            self.assertEqual(receipt.outcome, 'accepted')
+            self.assertEqual(receipt.result_state, result_state)
+            self.assertEqual(self.target.state, result_state)
+            self.assertEqual(receipt.actor_user_id, self.member)
+            self.assertEqual(receipt.actor_partner_id, self.member.partner_id)
+            self.assertEqual(receipt.decision_at_utc, self.now)
+            self.assertEqual(receipt.operator_event_id.recorded_by_id, self.member)
+            self.assertEqual(receipt.operator_event_id.recorded_at, self.now)
+            recovered = self._decision_snapshot()
+            self.assertEqual(self._post(fields).headers['Location'], location)
+            self.env.invalidate_all()
+            self.assertEqual(self._decision_snapshot(), recovered)
+
+    def test_http_skip_validation_fault_atomic_recovery_replay(self):
+        self._assert_http_controlled_rollback('skip', ValidationError, 400)
+
+    def test_http_skip_access_fault_atomic_recovery_replay(self):
+        self._assert_http_controlled_rollback('skip', AccessError, 404)
+
+    def test_http_donation_validation_fault_atomic_recovery_replay(self):
+        self._assert_http_controlled_rollback('donation_intent', ValidationError, 400)
+
+    def test_http_donation_access_fault_atomic_recovery_replay(self):
+        self._assert_http_controlled_rollback('donation_intent', AccessError, 404)
 
     def test_member_browser_confirm_receipt_exact_retry_and_late(self):
         policy = self._policy()

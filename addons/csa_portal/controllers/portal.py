@@ -144,9 +144,14 @@ class CsaPortal(CustomerPortal):
                 methods=['POST'], csrf=True, readonly=False, website=True)
     def csa_disposition(self, entitlement_id, **kw):
         try:
-            action, request_id, revision = self._submission()
-            reference = request.env['csa.entitlement']._submit_member_disposition(
-                entitlement_id, action, request_id, revision)
+            # Controlled HTTP errors complete the request normally. Roll back
+            # the entire submission before translating them, including gates,
+            # event, disposition and receipt. Serialization errors still escape
+            # to Odoo's whole-request retry; legitimate denial receipts persist.
+            with request.env.cr.savepoint():
+                action, request_id, revision = self._submission()
+                reference = request.env['csa.entitlement']._submit_member_disposition(
+                    entitlement_id, action, request_id, revision)
         except MemberPayloadConflict:
             return self._private(request.make_response('CSA request identity conflicts. Do not change an existing request.', status=409))
         except LockError:
