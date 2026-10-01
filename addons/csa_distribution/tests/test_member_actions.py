@@ -169,9 +169,14 @@ class TestCsaMemberActions(TransactionCase):
         self._policy()
         with self._clock():
             self.target.distribution_id.with_user(self.manager).action_lock_members()
-            for step in (None, 'action_freeze_operations', 'action_start', 'action_complete'):
+            for step, state in ((None, 'member_locked'), ('action_freeze_operations', 'operations_locked'), ('action_start', 'in_progress'), ('action_complete', 'completed')):
                 if step:
-                    getattr(self.target.distribution_id.with_user(self.manager), step)()
+                    if 'csa.stock.fulfillment' in self.env.registry and step in {'action_start', 'action_complete'}:
+                        # Retained-state denial fixture only. Native dispatch/handoff
+                        # prerequisites are separately exercised by stock tests.
+                        self.target.distribution_id._write_authorized({'state': state})
+                    else:
+                        getattr(self.target.distribution_id.with_user(self.manager), step)()
                 denial = self._submit()
                 self.assertEqual(denial.denial_code, 'operationally_closed')
                 self.assertEqual(self.target.state, 'scheduled')

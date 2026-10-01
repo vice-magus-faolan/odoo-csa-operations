@@ -166,7 +166,7 @@ class TestCsaPortalActions(HttpCase):
             self.assertEqual(self.target.state, 'scheduled')
             self.authenticate(None, None)
             response = self.url_open('/my/csa/entitlements/' + str(self.target.id) + '/disposition', data=urlencode(fields), method='POST', allow_redirects=False)
-            self.assertNotEqual(response.status_code, 303)
+            self.assertIn('/web/login', response.headers.get('Location', ''))
             self.assertEqual(before, self.env['csa.member.request.receipt'].search_count([]))
 
     def test_foreign_post_receipt_ownership_get_has_no_effect(self):
@@ -218,14 +218,15 @@ class TestCsaPortalActions(HttpCase):
     const root = document.querySelector('#csa-confirmation');
     if (!root || !root.textContent.includes('not physical donation') || window.csaInjected) throw Error('unsafe confirmation');
     const form = root.querySelector('form');
+    const endpoint = form.getAttribute('action');
     const payload = new URLSearchParams(new FormData(form));
-    const first = await fetch(form.action, {method:'POST', body:payload});
+    const first = await fetch(endpoint, {method:'POST', body:payload});
     if (!first.ok || !(await first.text()).includes('accepted')) throw Error('no accepted receipt');
-    const retry = await fetch(form.action, {method:'POST', body:payload});
+    const retry = await fetch(endpoint, {method:'POST', body:payload});
     if (!retry.ok || retry.url !== first.url) throw Error('retry changed receipt');
     const historical = await fetch(LATE_URL);
     if (!(await historical.text()).includes('cutoff_reached')) throw Error('late denial absent');
-    const current = await fetch(form.action.replace('/disposition',''));
+    const current = await fetch(endpoint.replace('/disposition',''));
     if ((await current.text()).includes('class="csa-disposition-form"')) throw Error('terminal form visible');
     console.log('CSA_ACTION_BROWSER_OK');
     console.log('test successful');

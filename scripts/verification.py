@@ -321,12 +321,36 @@ class Verifier:
         results = test_results(log, discovery)
         stage = json.loads((self.root / "scripts/cycle4_verification_contract.json").read_text())["stage"]
         if "csa_portal" in modules and stage != "preparation":
-            if any(signal not in log for signal in ("CSA_READONLY_BROWSER_OK", "CSA_PEER_BROWSER_OK")):
+            signals = ["CSA_READONLY_BROWSER_OK", "CSA_PEER_BROWSER_OK"]
+            if stage in {"actions", "cumulative"}:
+                signals.append("CSA_ACTION_BROWSER_OK")
+            if any(signal not in log for signal in signals):
                 raise ValueError("Required member browser success signal absent")
-            results["browser_signals"] = ["CSA_READONLY_BROWSER_OK", "CSA_PEER_BROWSER_OK"]
+            results["browser_signals"] = signals
         path = self.artifacts / (name + ".json")
         path.write_text(json.dumps(results, indent=2))
         self.checks[name] = {"passed": True, "evidence_output": path.name, "database": database, "results": results}
+
+    def member_concurrency(self, database):
+        output = self.shell("member-concurrency", database, "member_concurrency.py")
+        result = marker(output, "CSA_CONCURRENCY_JSON=")
+        required = {
+            "request_first_duplicate_busy_replay_lock_snapshot",
+            "request_first_parallel_member_lock_busy_then_snapshot",
+            "conflicting_parallel_dispositions", "parallel_different_date_membership_quota",
+            "lock_first_stale_RR", "membership_cancel_first", "distribution_cancel_first",
+            "ownership_change_first", "policy_edit_first", "native_fulfillment_first",
+            "generation_stale_eligible_count", "cutoff_crosses_retry",
+            "independent_transaction_fault_rollback", "native_whole_request_retry_exhaustion_no_success",
+        }
+        cases = result.get("cases", [])
+        if (not all(result.get(key) is True for key in ("passed", "independent_cursors", "native_locks_not_mocked", "framework_retrying"))
+                or len(cases) != len(required) or {case["case"] for case in cases} != required
+                or any(case.get("passed") is not True for case in cases)):
+            raise ValueError("Required independent transaction proof absent or failed")
+        path = self.artifacts / "member-concurrency.json"
+        path.write_text(json.dumps(result, indent=2))
+        self.checks["member-concurrency"] = {"passed": True, "evidence_output": path.name, "database": database, "results": result}
 
     def probe(self):
         container = self.project + "-" + self.token + "-probe"
@@ -473,6 +497,12 @@ class Verifier:
             candidate = self.fresh("six", os.environ.get("VERIFY_TEST_DATABASE"))
             self.install_test("install-six", candidate, self.modules)
             if not self.five:
+                stage = json.loads((self.root / "scripts/cycle4_verification_contract.json").read_text())["stage"]
+                if stage in {"actions", "cumulative"}:
+                    concurrency = self.fresh("concurrency")
+                    self.odoo("concurrency-install", concurrency, ["--init=" + ",".join(self.modules), "--without-demo=True", "--stop-after-init"])
+                    self.installed("concurrency-install", concurrency, self.modules)
+                    self.member_concurrency(concurrency)
                 optional = self.fresh("five")
                 self.install_test("optional-five", optional, list(ORIGINAL_DEPENDENCIES))
                 self.upgrade()
