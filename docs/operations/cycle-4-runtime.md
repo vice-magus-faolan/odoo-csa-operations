@@ -65,23 +65,40 @@ Fresh DBs use unique lowercase validated identifiers and atomic CREATE DATABASE.
 name rejects. Every repeat uses NEW names. No reset/reuse/drop. All test DBs,
 logs, fixtures, stopped containers and project volumes are retained. Capacity
 requires 4 GiB available memory and 10 GiB free disk before starting. PostgreSQL
-is capped at 768 MiB/0.75 CPU with explicit 256 MiB `/dev/shm`, each Odoo/Chrome process at 2 GiB/1.5 CPU and
+is capped at 768 MiB/0.75 CPU with explicit 512 MiB `/dev/shm`, each Odoo/Chrome process at 2 GiB/1.5 CPU and
 256 MiB shared memory. Tests are serial; database has no published port.
 
 The DB tmpfs ceiling is part of, not additional to, its unchanged 768 MiB
 container memory cap. Docker's implicit 64 MiB was exhausted by native registry
 installation parallel-query dynamic shared memory (C4-VERIFY-SHM-001). The
-bounded 256 MiB setting leaves headroom for multiple observed 32 MiB segments;
-it is not an unbounded-memory or production tuning promise. Preflight records
+initial 256 MiB setting later failed the unchanged 128 MiB free-capacity guard
+with retained test data (133099520 bytes available). Jimmy approved a test-only
+512 MiB ceiling on 2026-10-09 for `odoo-csa-c4-78e8666f`; total DB memory/CPU,
+Odoo's 256 MiB ceiling and every other identity/capacity check remain unchanged.
+The verifier also enforces that distinct Odoo ceiling on every source mount.
+This is not an unbounded-memory or production tuning promise. Preflight records
 host RAM/disk and validates DB image, healthy project/service identity, scoped
 volume, unpublished port, CPU/memory limits and exact Docker `ShmSize`. Before
 creating any fresh DB it also reads actual `/dev/shm` size/free bytes and requires
-the exact 256 MiB filesystem with at least 128 MiB free; missing, undersized,
+the exact 512 MiB filesystem with at least 128 MiB free; missing, undersized,
 exhausted or oversized evidence fails closed. `database-runtime` and
 `db-shared-memory.log` preserve this readback in every canonical/probe report.
 Compose may recreate only the approved project's stopped DB container to apply
 this setting; its original named volume, all retained DBs and failed evidence
 remain intact. No legacy Compose or host setting changes are permitted.
+
+Recovery authority is recorded on `t_d9620bda` and in the coordination packet
+`research/cycle-4/jimmy-test-db-shm-approval-2026-10-09.txt`. Preserve failed
+run 106, canonical report `5c28a0d63d1b47a8`, recovery `5fecaba1c2ef4154` and
+diagnostic `67d8ff90818649ef`. Recheck frozen source/no writer/stopped owned
+resources/capacity/unused localhost port before recreation; verify exact named
+volume mounts and retained DB inventory afterward. No DB/volume/IPC/evidence
+deletion. A further shortage blocks for a new operator decision, not a weakened
+guard. Commit a clean successor and rerun both canonical entrypoints and focused
+native update/HttpCase/browser proof; earlier green SHAs do not accept it.
+Fresh cumulative Gilfoyle review covers the full baseline-to-successor range,
+including this recovery and C4-CUM-MAPPING-001. No builder/verifier self-approval,
+target advancement, push, deployment, farm activation or legacy restart follows.
 
 ## Identity, browser and truthful discovery
 

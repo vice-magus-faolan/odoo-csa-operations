@@ -32,8 +32,9 @@ LANE_PROJECT = "odoo-csa-c4-78e8666f"
 CANONICAL = "/srv/projects/odoo-csa-operations"
 ADDONS_PATH = "/usr/lib/python3/dist-packages/odoo/addons,/mnt/extra-addons"
 DATABASE_IMAGE = "postgres@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94"
-DATABASE_SHM_BYTES = 256 * 1024 ** 2
+DATABASE_SHM_BYTES = 512 * 1024 ** 2
 DATABASE_SHM_FREE_BYTES = 128 * 1024 ** 2
+ODOO_SHM_BYTES = 256 * 1024 ** 2
 
 
 def database_identifier(name):
@@ -96,6 +97,8 @@ def assert_mounts(info, source, scripts, project):
     host = info["HostConfig"]
     if host["Memory"] != 2 * 1024 ** 3 or host["NanoCpus"] != 1500000000:
         raise ValueError("Missing Odoo resource bounds")
+    if host.get("ShmSize") != ODOO_SHM_BYTES:
+        raise ValueError("Wrong Odoo shared-memory bound")
     for item in info["Mounts"]:
         if item["Type"] == "volume" and not item["Name"].startswith(project + "_"):
             raise ValueError("External/shared volume forbidden")

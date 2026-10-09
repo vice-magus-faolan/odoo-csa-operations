@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from check_modules import ORIGINAL_DEPENDENCIES, PORTAL_DEPENDENCIES, approved_modules, check_manifest
-from verification import (DATABASE_IMAGE, DATABASE_SHM_BYTES, DATABASE_SHM_FREE_BYTES,
+from verification import (DATABASE_IMAGE, DATABASE_SHM_BYTES, DATABASE_SHM_FREE_BYTES, ODOO_SHM_BYTES,
                           Verifier, assert_mounts, database_identifier, database_shared_memory,
                           require_new_database, test_results)
 from upgrade_fixture import snapshot
@@ -326,7 +326,8 @@ class TestVerifierGuards(unittest.TestCase):
                 "Mounts": [{"Type": "volume", "Name": "isolated_postgres-data"}]}
         verifier.validate_database_container(info)
         for key, value in (("PortBindings", {"5432/tcp": [{}]}), ("Memory", 0), ("NanoCpus", 0),
-                           ("ShmSize", 64 * 1024 ** 2), ("ShmSize", 0), ("ShmSize", 1024 ** 3)):
+                           ("ShmSize", 64 * 1024 ** 2), ("ShmSize", 256 * 1024 ** 2),
+                           ("ShmSize", 0), ("ShmSize", 1024 ** 3)):
             bad = copy.deepcopy(info)
             bad["HostConfig"][key] = value
             with self.assertRaises(ValueError):
@@ -345,7 +346,7 @@ class TestVerifierGuards(unittest.TestCase):
 
     def test_mount_project_and_readonly_guards(self):
         info = {"Config": {"Labels": {"com.docker.compose.project": "isolated", "com.docker.compose.service": "odoo"}},
-                "HostConfig": {"Memory": 2 * 1024 ** 3, "NanoCpus": 1500000000},
+                "HostConfig": {"Memory": 2 * 1024 ** 3, "NanoCpus": 1500000000, "ShmSize": ODOO_SHM_BYTES},
                 "Mounts": [{"Type": "bind", "Source": "/source", "Destination": "/mnt/extra-addons", "RW": False},
                            {"Type": "bind", "Source": "/scripts", "Destination": "/mnt/verify", "RW": False},
                            {"Type": "volume", "Name": "isolated_odoo-data", "Destination": "/var/lib/odoo"}]}
@@ -354,6 +355,11 @@ class TestVerifierGuards(unittest.TestCase):
             bad = copy.deepcopy(info)
             bad["Mounts"][0][field] = value
             with self.assertRaises(ValueError):
+                assert_mounts(bad, Path("/source"), Path("/scripts"), "isolated")
+        for value in (0, 64 * 1024 ** 2, DATABASE_SHM_BYTES):
+            bad = copy.deepcopy(info)
+            bad["HostConfig"]["ShmSize"] = value
+            with self.subTest(shm=value), self.assertRaises(ValueError):
                 assert_mounts(bad, Path("/source"), Path("/scripts"), "isolated")
         with self.assertRaises(ValueError):
             assert_mounts(info, Path("/source"), Path("/scripts"), "legacy")
@@ -368,6 +374,7 @@ class TestVerifierGuards(unittest.TestCase):
             self.assertEqual(result["available_bytes"], available)
         for output in ("", header, header + "invalid 123", header + "123",
                        header + f"{64 * 1024 ** 2} {64 * 1024 ** 2}",
+                       header + f"{256 * 1024 ** 2} {DATABASE_SHM_FREE_BYTES}",
                        header + f"{DATABASE_SHM_BYTES} {DATABASE_SHM_FREE_BYTES - 1}",
                        header + f"{DATABASE_SHM_BYTES} {DATABASE_SHM_BYTES + 1}"):
             with self.subTest(output=output), self.assertRaises(ValueError):
@@ -389,6 +396,17 @@ class TestVerifierGuards(unittest.TestCase):
         with self.assertRaises(ValueError):
             verifier.database_capacity_probe(info)
         self.assertNotIn("database-runtime", verifier.checks)
+
+    def test_approved_recovery_preserves_distinct_compose_limits(self):
+        text = (Path(__file__).resolve().parents[1] / "compose.verify.yml").read_text()
+        database, application = text.split("  odoo:\n", 1)
+        self.assertEqual(DATABASE_SHM_BYTES, 536870912)
+        self.assertEqual(DATABASE_SHM_FREE_BYTES, 134217728)
+        self.assertEqual(ODOO_SHM_BYTES, 268435456)
+        for section, expected in ((database, ("shm_size: 512m", "mem_limit: 768m", "cpus: 0.75")),
+                                  (application, ("shm_size: 256m", "mem_limit: 2g", "cpus: 1.5"))):
+            for setting in expected:
+                self.assertEqual(section.count(setting), 1)
 
     def test_host_capacity_evidence_and_insufficient_resources(self):
         verifier = Verifier.__new__(Verifier)
