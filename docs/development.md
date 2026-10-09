@@ -24,14 +24,18 @@ it as candidate application evidence. Its retained data and volumes are protecte
 ```
 
 Both commands now run the isolated full stage gate: fresh six/five installs/tests,
-actual named discovery, runtime/browser prerequisite and member read-only HTTP/
-browser checks, and genuine persisted
+actual named discovery, runtime/browser prerequisite, member read/action HTTP/
+browser checks, independent-cursor concurrency/retry/rollback, and genuine persisted
 baseline-to-candidate update. `verify_stack.sh` additionally checks the approved
 temporary 127.0.0.1:8089 application and stops it before returning. No deployment
 policy change or legacy service ownership is implied.
 
 Use new unique databases on every repeat; retained DB reuse rejects. Save the
 reported exact-SHA `artifacts/cycle4/<id>/report.json` and accompanying logs.
+
+The cumulative contract/evidence and member-facing limitations are in
+[`architecture/cycle-4-cumulative-acceptance.md`](architecture/cycle-4-cumulative-acceptance.md).
+Canonical tests do not award independent review or approve real farm activation.
 
 ## Teardown and recovery
 

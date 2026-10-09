@@ -2,10 +2,13 @@
 
 This is a development/test runtime, not deployment. The repository is Odoo 19
 Community-compatible, independently authored LGPL-3; it does not claim OCA
-conformity. Cycle 1–3 business behavior is unchanged. `csa_portal` is an optional
-19.0.1.0.0 read-only member adapter: tokenless exact-owned membership/calendar/
-history routes; no policy schema, receipts or member actions.
+conformity. Legacy no-policy Cycle 1–3 behavior is preserved. `csa_portal` is an
+optional 19.0.1.0.0 member adapter: tokenless exact-owned membership/calendar/
+history reads, scoped receipts and cutoff-governed skip/donation-intent forms.
+Policy, immutable receipts and serialization belong to `csa_distribution`.
 The accepted contract is ADR 0006; actual farm decisions H1–H6 remain unset.
+The cumulative evidence/review boundaries are in
+[`../architecture/cycle-4-cumulative-acceptance.md`](../architecture/cycle-4-cumulative-acceptance.md).
 
 ## Frozen lane and effect scope
 
@@ -95,9 +98,11 @@ Container environment/credentials are not dumped into identity evidence.
 Actual Chrome + websocket CDP executes a named `CSA_PREFLIGHT_OK` DOM signal.
 This is browser prerequisite proof ONLY, not member navigation/actions. Host and
 container UTC epochs must agree within ten seconds; this does NOT certify NTP.
-The readonly stage additionally requires actual non-admin business Chrome cases
-with CSA_READONLY_BROWSER_OK and CSA_PEER_BROWSER_OK signals. Native preflight is
-not relabeled business proof. Later action tests must extend the checked-in mapping.
+Actual non-admin business Chrome cases require `CSA_READONLY_BROWSER_OK`,
+`CSA_PEER_BROWSER_OK` and `CSA_ACTION_BROWSER_OK` signals in both fresh-six and
+baseline-update runs. Native preflight is not relabeled business proof. The
+checked-in actions mapping covers every inherited runtime requirement; external
+cumulative security/review facts are recorded separately, never self-approved.
 
 Installed Odoo 19 `tests.loader` enumerates imported cases and selector/phase
 membership. Native `startTest` log identities and final post-teardown aggregate
@@ -136,10 +141,10 @@ A test-owned setup cursor commits only synthetic fixture data; normal business
 services never commit. Snapshot records stable IDs, baseline stored CSA fields,
 native links/quantities/states and evidence hashes. One-off baseline process exits
 before the candidate source is mounted. On THE SAME fixture DB update original
-five and init optional scaffold, execute required tests, compare exact retained
-values/digest and retry generation without changed evidence. No customer DB or
-active source branch switching. At scaffold stage, future policy defaults are
-not claimed; later action stage compares actual absent/disabled new schema too.
+five and init optional portal, execute required tests, compare exact retained
+values/digest and retry generation without changed evidence. Actual new policy,
+receipt, timezone and policy-pointer defaults remain absent/unset: no fictional
+historical backfill. No customer DB or active source branch switching.
 
 ## Evidence, stop/start and recovery
 
