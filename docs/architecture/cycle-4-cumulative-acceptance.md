@@ -24,8 +24,9 @@ and append evidence only: no native stock, sales, accounting or delivered effect
 The action candidate `27a1ddc2feb3968ec3c9da5b04e53361607bccb6` received genuine
 native Gilfoyle approval in task `t_5d844064`, run 102, and an independent c1ph3r
 assessment in task `t_039db1dc`, run 103. Neither verdict transfers to a new SHA.
-This cumulative finalization changes documentation only; independent final
-review must confirm that fact and audit the entire baseline-to-final range.
+The cumulative rework changes verifier accounting and documentation, not addon
+execution/security/schema. Independent final review must confirm the byte-identical
+addon scope and audit the entire baseline-to-final range, including the verifier.
 
 | Finding | Resolution / final regression evidence |
 | --- | --- |
@@ -36,6 +37,7 @@ review must confirm that fact and audit the entire baseline-to-final range.
 | C4-C1PH3R-INFO-001 | No fix required: the single global `csa_portal.company_id` instantly re-scopes the adapter, not per-member routing. Independent A→B→A probe preserved exact ownership/coherence and indistinguishable foreign/missing responses. |
 | C4-C1PH3R-INFO-002 | No fix required: native Odoo 19 exclusive portal/internal roles make the hybrid CSA-group escalation fixture impossible. Keep explicit internal-user rejection as upgrade defense; public/internal/manager service denials are independently exercised. |
 | C4-C1PH3R-INFO-003 | Accepted low-risk boundary: season-level serialization prioritizes correctness over concurrent write throughput. No throughput certification or relaxation of locking is claimed. |
+| C4-CUM-MAPPING-001 | Canonical mapping advances to cumulative with all 49 inherited/final IDs; earlier-stage masking, duplicate/missing IDs and missing evidence reject. `cumulative_evidence.py` reads actual final-source/command/artifact hashes and the archived independent packet. Final native approval remains pending and cannot be supplied or self-awarded by the verifier. Guard regressions in `scripts/tests/test_verifier.py` exercise these denials. |
 
 No blocking c1ph3r finding remained at its exact assessed candidate. Final
 Gilfoyle review must independently verify every resolution and non-blocking
@@ -46,16 +48,38 @@ security scrutiny, not builder attestation.
 
 Run `./scripts/verify.sh` and `./scripts/verify_stack.sh` on the final clean SHA.
 Both invoke the full canonical engine; neither delegates to legacy Compose.
-The recorded actions mapping covers all 44 inherited PREP/READ/ACT/CONC runtime
-requirements, including actual HttpCase and three named business Chrome signals.
-It is deliberately not relabeled cumulative to self-award external review facts.
+The committed cumulative mapping covers all 49 PREP/READ/ACT/CONC/CUM requirements,
+including actual HttpCase and three named business Chrome signals. Full default
+verification rejects preparation/readonly/actions masking before starting tests;
+five-only remains an explicit noncanonical optionality mode.
+
+`cumulative-evidence.json` binds real current-run command logs, fresh/update/runtime/
+recovery receipts and every tracked source hash to the full candidate SHA. The
+archived exact independent assessment packet is hash-checked and `git diff
+--exit-code <assessed-SHA> <candidate-SHA> -- addons` must establish byte-identical
+addon scope. Any addon delta fails this reuse path and requires new independent
+scrutiny, not a builder assertion. Gilfoyle rechecks the packet against native
+task `t_039db1dc` run 103 and reviews all final verifier/documentation deltas.
+
+Reports separate `runtime_passed` (also historical `passed`) from
+`acceptance_passed=false`. `canonical_full=true` means all mandatory runtime
+mappings executed, NOT final review approval. CUM-01 through CUM-04 retain
+explicit exact-candidate `pending_external` owners for independent execution,
+security/delta review, runtime/upgrade readback and native final approval. CUM-05
+records runtime scope/recovery evidence, not farm or delivery activation.
+No caller-supplied JSON/environment/committed mapping may replace these external
+owners with approved states. The verifier never awards native approval; immutable
+same-card reviewer runs and the existing exact-review delivery guard own it.
+The archived packet's approval does not transfer to the candidate. Pending
+external gates are mandatory review obligations, not missing runtime evidence
+silently treated as passes, and cannot release the downstream delivery card.
 
 | Cumulative requirement | Evidence owner and acceptance |
 | --- | --- |
 | CUM-01 | Final builder and independent reviewer canonical reports: selected/imported/executed identity multisets agree, required tests nonzero, no failures/errors/skips/retries, all inherited runtime mappings pass. |
 | CUM-02 | c1ph3r exact-artifact packet plus this finding map; final reviewer independently checks unchanged executable/security scope and every resolution. Any new boundary needs independent scrutiny. |
 | CUM-03 | Final reports and reviewer readback: fresh six, separate original-five without portal, true persisted exact-baseline update, read-only mounts, immutable image/process/browser/source/app identities. |
-| CUM-04 | Native same-card Gilfoyle final review only: `approved=true`, `review_outcome=approved`, `reviewed_commit=<full final SHA>` matching builder `commit`. This document and runtime never award it. |
+| CUM-04 | Native same-card Gilfoyle final review only: `approved=true`, `review_outcome=approved`, `reviewed_commit=<full final SHA>` matching builder `commit`. Machine-accounted as pending, never awarded by this document or runtime. |
 | CUM-05 | Disabled real policy defaults, scope/member limitations below, stopped named test resources, retained data/evidence, unchanged legacy/main and separate delivery/publication/deployment gates. |
 
 True update installs exact baseline five in a new DB before persisting meaningful

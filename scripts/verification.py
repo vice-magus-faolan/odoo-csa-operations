@@ -23,6 +23,7 @@ import time
 import uuid
 
 from check_modules import ROOT, ORIGINAL_DEPENDENCIES, approved_modules
+from cumulative_evidence import pending_external, validate_contract, validate_evidence, validate_receipts
 
 BASELINE = "840c5234064c6f815f67fc0eff71fd1cce1f854f"
 LANE = "/srv/projects/kanban-worktrees/odoo-csa-operations/t_78e8666f-cycle-4-member-portal"
@@ -180,6 +181,8 @@ class Verifier:
         self.modules = list(approved_modules())
         if self.five:
             self.modules = list(ORIGINAL_DEPENDENCIES)
+        else:
+            self.mapping_contract()
 
     def static_preflight(self):
         self.run("diff", ["git", "diff", "--check"])
@@ -459,25 +462,31 @@ class Verifier:
         # generic database selector or a claim of unimplemented member behavior.
         self.checks["runtime"]["app"] = {"container": app, "database": database, "port": "127.0.0.1:8089", "health": "healthy"}
 
+    def mapping_contract(self):
+        mapping = json.loads((self.root / "scripts/cycle4_verification_contract.json").read_text())
+        requirements = json.loads((self.root / "scripts/cycle4_acceptance_contract.json").read_text())["requirements"]
+        validate_contract(mapping, requirements, BASELINE)
+        return mapping
+
+    def cumulative_evidence(self):
+        (self.artifacts / "current-commands.json").write_text(json.dumps(self.commands, indent=2))
+        self.run("cumulative-evidence", ["python3", "scripts/cumulative_evidence.py", str(self.artifacts), self.head])
+        evidence = json.loads((self.artifacts / "cumulative-evidence.json").read_text())
+        validate_evidence(evidence, self.head)
+        self.checks["cumulative-evidence"] = {"passed": True, "evidence_output": "cumulative-evidence.json"}
+
     def validate_mapping(self):
         if self.five:
             return  # Explicit optionality mode is never full canonical delivery.
-        mapping = json.loads((self.root / "scripts/cycle4_verification_contract.json").read_text())
-        requirements = json.loads((self.root / "scripts/cycle4_acceptance_contract.json").read_text())["requirements"]
-        stages = ["preparation", "readonly", "actions", "cumulative"]
-        index = stages.index(mapping["stage"])
-        applicable = {item["id"] for item in requirements if stages.index(item["first_stage"]) <= index}
-        if mapping["schema_version"] != 1 or mapping["baseline"] != BASELINE:
-            raise ValueError("Invalid canonical requirement mapping")
-        if {item["requirement_id"] for item in mapping["requirements"]} != applicable:
-            raise ValueError("Unmapped stage-applicable mandatory requirements")
+        mapping = self.mapping_contract()
         outcomes = {}
         for item in mapping["requirements"]:
-            if not item["checks"]:
-                raise ValueError("Empty requirement mapping")
             for check in item["checks"]:
                 self.validate_check(check)
-            outcomes[item["requirement_id"]] = "executed_passed_review_separate"
+            requirement = item["requirement_id"]
+            gate = pending_external(self.head).get(requirement)
+            outcomes[requirement] = {"runtime": "executed_passed", "external": gate,
+                                     "state": "pending_external" if gate else "runtime_passed_review_separate"}
         self.requirements = outcomes
 
     def validate_check(self, check):
@@ -489,6 +498,10 @@ class Verifier:
             raise ValueError("Missing/empty/escaping evidence artifact")
         if check["kind"] not in {"odoo_test", "browser_test", "isolated_harness", "command"}:
             raise ValueError("Unknown requirement check kind")
+        if check["id"] == "cumulative-evidence":
+            evidence = json.loads(path.read_text())
+            validate_evidence(evidence, self.head)
+            validate_receipts(evidence, self.root, self.artifacts)
         if check["kind"] in {"odoo_test", "browser_test"}:
             identity = check["test_id"]
             if identity not in result["results"]["passed"] or identity not in result["results"]["selected"][check["phase"]]:
@@ -545,6 +558,8 @@ class Verifier:
             if self.run("final-head", ["git", "rev-parse", "HEAD"]).strip() != self.head or self.run("final-clean", ["git", "status", "--porcelain=v1"]).strip():
                 raise ValueError("Source writer/drift during verification")
             self.stop()
+            if not self.five:
+                self.cumulative_evidence()
             self.validate_mapping()
             success = True
         finally:
@@ -553,7 +568,9 @@ class Verifier:
                     self.stop()
                 except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
                     self.checks["recovery_error"] = {"passed": False, "error": str(error)}
-            report = {"passed": success, "canonical_full": not self.five, "head": getattr(self, "head", None),
+            report = {"passed": success, "runtime_passed": success, "acceptance_passed": False,
+                      "external_gates": pending_external(getattr(self, "head", None)) if not self.five else {},
+                      "canonical_full": success and not self.five, "head": getattr(self, "head", None),
                       "branch": getattr(self, "branch", None), "worktree": str(self.root), "project": self.project,
                       "checks": self.checks, "requirements": getattr(self, "requirements", {}), "commands": self.commands,
                       "legacy_unchanged": hasattr(self, "legacy_before") and self.existing_service_identity() == self.legacy_before,

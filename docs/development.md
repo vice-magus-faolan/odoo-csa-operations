@@ -36,6 +36,11 @@ reported exact-SHA `artifacts/cycle4/<id>/report.json` and accompanying logs.
 The cumulative contract/evidence and member-facing limitations are in
 [`architecture/cycle-4-cumulative-acceptance.md`](architecture/cycle-4-cumulative-acceptance.md).
 Canonical tests do not award independent review or approve real farm activation.
+All 49 mandatory IDs now appear in the committed cumulative mapping and report;
+missing cumulative evidence or an earlier-stage downgrade fails. Runtime success
+is distinct from `acceptance_passed=false` with exact-candidate external review
+gates pending. Consume native immutable Gilfoyle approval, not a verifier payload,
+before any downstream delivery.
 
 ## Teardown and recovery
 

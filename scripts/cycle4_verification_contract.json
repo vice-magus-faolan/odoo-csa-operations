@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "stage": "actions",
+  "stage": "cumulative",
   "baseline": "840c5234064c6f815f67fc0eff71fd1cce1f854f",
   "requirements": [
     {"requirement_id": "PREP-01", "checks": [
@@ -120,8 +120,40 @@
     {"requirement_id": "CONC-05", "checks": [{"kind": "isolated_harness", "id": "member-concurrency", "evidence_output": "member-concurrency.json"}]},
     {"requirement_id": "CONC-06", "checks": [{"kind": "isolated_harness", "id": "member-concurrency", "evidence_output": "member-concurrency.json"}]},
     {"requirement_id": "CONC-07", "checks": [{"kind": "isolated_harness", "id": "member-concurrency", "evidence_output": "member-concurrency.json"}]},
-    {"requirement_id": "CONC-08", "checks": [{"kind": "isolated_harness", "id": "member-concurrency", "evidence_output": "member-concurrency.json"}]}
+    {"requirement_id": "CONC-08", "checks": [{"kind": "isolated_harness", "id": "member-concurrency", "evidence_output": "member-concurrency.json"}]},
+    {"requirement_id": "CUM-01", "checks": [
+      {"kind": "command", "id": "negative", "evidence_output": "negative.log"},
+      {"kind": "command", "id": "install-six", "evidence_output": "install-six.json"},
+      {"kind": "command", "id": "optional-five", "evidence_output": "optional-five.json"},
+      {"kind": "command", "id": "upgrade-tests", "evidence_output": "upgrade-tests.json"},
+      {"kind": "isolated_harness", "id": "member-concurrency", "evidence_output": "member-concurrency.json"},
+      {"kind": "command", "id": "cumulative-evidence", "evidence_output": "cumulative-evidence.json"}
+    ]},
+    {"requirement_id": "CUM-02", "checks": [
+      {"kind": "command", "id": "cumulative-evidence", "evidence_output": "cumulative-evidence.json"}
+    ]},
+    {"requirement_id": "CUM-03", "checks": [
+      {"kind": "isolated_harness", "id": "runtime", "evidence_output": "runtime-probe.log"},
+      {"kind": "isolated_harness", "id": "upgrade", "evidence_output": "upgrade.json"},
+      {"kind": "command", "id": "install-six", "evidence_output": "install-six.json"},
+      {"kind": "command", "id": "optional-five", "evidence_output": "optional-five.json"},
+      {"kind": "command", "id": "cumulative-evidence", "evidence_output": "cumulative-evidence.json"}
+    ]},
+    {"requirement_id": "CUM-04", "checks": [
+      {"kind": "command", "id": "cumulative-evidence", "evidence_output": "cumulative-evidence.json"}
+    ]},
+    {"requirement_id": "CUM-05", "checks": [
+      {"kind": "command", "id": "recovery", "evidence_output": "stopped-state.log"},
+      {"kind": "isolated_harness", "id": "upgrade", "evidence_output": "upgrade.json"},
+      {"kind": "command", "id": "cumulative-evidence", "evidence_output": "cumulative-evidence.json"}
+    ]}
   ],
+  "external_gates": {
+    "CUM-01": "gilfoyle:independent_final_canonical_execution",
+    "CUM-02": "gilfoyle:security_findings_and_final_delta_review",
+    "CUM-03": "gilfoyle:independent_upgrade_and_runtime_readback",
+    "CUM-04": "gilfoyle:native_exact_sha_approval"
+  },
   "review_contract": "PREP-07 runtime checks do not self-approve: independent native exact-SHA Gilfoyle approval remains required before downstream work.",
   "business_claims_excluded": ["farm_activation", "customer_outcome", "physical_donation", "money", "portal_delivery"]
 }

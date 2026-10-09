@@ -13,6 +13,9 @@ from verification import (DATABASE_IMAGE, DATABASE_SHM_BYTES, DATABASE_SHM_FREE_
                           Verifier, assert_mounts, database_identifier, database_shared_memory,
                           require_new_database, test_results)
 from upgrade_fixture import snapshot
+from cumulative_evidence import (ASSESSMENT_COMMIT, ASSESSMENT_SHA256, CUMULATIVE_IDS,
+                                 EXTERNAL_OWNERS, LIMITATIONS, RECEIPT_NAMES, collect_evidence,
+                                 pending_external, validate_contract, validate_evidence, validate_receipts)
 
 
 class TestVerifierGuards(unittest.TestCase):
@@ -184,6 +187,135 @@ class TestVerifierGuards(unittest.TestCase):
         }))
         with self.assertRaises(ValueError):
             verifier.validate_mapping()
+
+    def cumulative_fixture(self):
+        from verification import BASELINE
+        scripts = Path(__file__).resolve().parents[1]
+        mapping = json.loads((scripts / "cycle4_verification_contract.json").read_text())
+        requirements = json.loads((scripts / "cycle4_acceptance_contract.json").read_text())["requirements"]
+        return mapping, requirements, BASELINE
+
+    def test_committed_cumulative_contract_accounts_for_all_49_requirements(self):
+        mapping, requirements, baseline = self.cumulative_fixture()
+        validate_contract(mapping, requirements, baseline)
+        self.assertEqual(len(mapping["requirements"]), 49)
+        self.assertTrue(CUMULATIVE_IDS.issubset({item["requirement_id"] for item in mapping["requirements"]}))
+
+    def test_earlier_stage_cannot_mask_cumulative_requirements(self):
+        mapping, requirements, baseline = self.cumulative_fixture()
+        for stage in ("preparation", "readonly", "actions"):
+            masked = copy.deepcopy(mapping)
+            masked["stage"] = stage
+            masked["requirements"] = [item for item in masked["requirements"] if item["requirement_id"] not in CUMULATIVE_IDS]
+            with self.subTest(stage=stage), self.assertRaises(ValueError):
+                validate_contract(masked, requirements, baseline)
+
+    def test_every_missing_duplicate_or_empty_cumulative_mapping_rejected(self):
+        mapping, requirements, baseline = self.cumulative_fixture()
+        for identity in sorted(CUMULATIVE_IDS):
+            for mode in ("missing", "duplicate", "empty", "missing_command"):
+                changed = copy.deepcopy(mapping)
+                item = next(item for item in changed["requirements"] if item["requirement_id"] == identity)
+                if mode == "missing":
+                    changed["requirements"].remove(item)
+                elif mode == "duplicate":
+                    changed["requirements"].append(copy.deepcopy(item))
+                elif mode == "empty":
+                    item["checks"] = []
+                else:
+                    item["checks"] = [{"id": "install-six"}]
+                with self.subTest(identity=identity, mode=mode), self.assertRaises(ValueError):
+                    validate_contract(changed, requirements, baseline)
+
+    def test_missing_external_gate_or_builder_approval_rejected(self):
+        mapping, requirements, baseline = self.cumulative_fixture()
+        for value in ({}, {**EXTERNAL_OWNERS, "CUM-04": "builder:approved"}):
+            mapping["external_gates"] = value
+            with self.assertRaises(ValueError):
+                validate_contract(mapping, requirements, baseline)
+
+    def test_missing_cumulative_artifact_cannot_be_green(self):
+        verifier = Verifier.__new__(Verifier)
+        verifier.artifacts = self.root
+        verifier.checks = {"cumulative-evidence": {"passed": True, "evidence_output": "cumulative-evidence.json"}}
+        with self.assertRaises(ValueError):
+            verifier.validate_check({"id": "cumulative-evidence", "kind": "command", "evidence_output": "cumulative-evidence.json"})
+
+    def test_pending_external_states_bind_exact_candidate_never_approve(self):
+        head = "1" * 40
+        gates = pending_external(head)
+        self.assertEqual(set(gates), set(EXTERNAL_OWNERS))
+        self.assertTrue(all(item["state"] == "pending_external" and item["candidate_commit"] == head for item in gates.values()))
+        self.assertNotEqual(gates, pending_external("2" * 40))
+
+    def cumulative_evidence_fixture(self):
+        head = "1" * 40
+        return {"candidate_commit": head, "external_gates": pending_external(head), "acceptance_passed": False,
+                "source_manifest": {"synthetic": "parser-fixture"}, "artifact_receipts": {"synthetic": "parser-fixture"},
+                "command_receipts": [{"synthetic": "parser-fixture"}], "limitations": dict(LIMITATIONS),
+                "security_assessment": {"task_id": "t_039db1dc", "run_id": 103, "assessor": "c1ph3r",
+                                        "reviewed_commit": ASSESSMENT_COMMIT, "packet_sha256": ASSESSMENT_SHA256,
+                                        "blocking_findings": [], "candidate_addons_byte_identical": True,
+                                        "approval_transfers": False}}
+
+    def test_self_awarded_external_evidence_and_stale_candidate_rejected(self):
+        head = "1" * 40
+        validate_evidence(self.cumulative_evidence_fixture(), head)
+        for value in (True, "approved", {"approved": True, "review_outcome": "approved", "reviewed_commit": head}):
+            evidence = self.cumulative_evidence_fixture()
+            evidence["external_gates"]["CUM-04"] = value
+            with self.assertRaises(ValueError):
+                validate_evidence(evidence, head)
+        evidence = self.cumulative_evidence_fixture()
+        evidence["acceptance_passed"] = True
+        with self.assertRaises(ValueError):
+            validate_evidence(evidence, head)
+        with self.assertRaises(ValueError):
+            validate_evidence(self.cumulative_evidence_fixture(), "2" * 40)
+
+    def test_cumulative_assessment_mismatch_missing_receipts_and_scope_rejected(self):
+        for key in ("source_manifest", "artifact_receipts", "command_receipts", "security_assessment", "limitations"):
+            evidence = self.cumulative_evidence_fixture()
+            evidence.pop(key)
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_evidence(evidence, "1" * 40)
+        for key, value in (("reviewed_commit", "2" * 40), ("blocking_findings", ["unresolved"]),
+                           ("approval_transfers", True), ("candidate_addons_byte_identical", False)):
+            evidence = self.cumulative_evidence_fixture()
+            evidence["security_assessment"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_evidence(evidence, "1" * 40)
+        evidence = self.cumulative_evidence_fixture()
+        evidence["limitations"]["farm_activation"] = True
+        with self.assertRaises(ValueError):
+            validate_evidence(evidence, "1" * 40)
+
+    def test_missing_or_altered_assessment_packet_rejected(self):
+        with self.assertRaises(FileNotFoundError):
+            collect_evidence(self.root, self.root, "1" * 40, [], MagicMock())
+        packet = self.root / "docs/security/cycle4-assessment-27a1ddc.txt"
+        packet.parent.mkdir(parents=True)
+        packet.write_text("synthetic NOT independent security approval")
+        run = MagicMock()
+        with self.assertRaises(ValueError):
+            collect_evidence(self.root, self.root, "1" * 40, [], run)
+        run.assert_not_called()
+
+    def test_cumulative_receipt_hash_and_missing_runtime_receipt_rejected(self):
+        import hashlib
+        for name in RECEIPT_NAMES:
+            (self.root / name).write_text("synthetic parser fixture")
+        evidence = {"artifact_receipts": {name: hashlib.sha256((self.root / name).read_bytes()).hexdigest() for name in RECEIPT_NAMES},
+                    "source_manifest": {"install-six.json": hashlib.sha256((self.root / "install-six.json").read_bytes()).hexdigest()},
+                    "command_receipts": []}
+        validate_receipts(evidence, self.root, self.root)
+        missing = copy.deepcopy(evidence)
+        missing["artifact_receipts"].pop("upgrade.json")
+        with self.assertRaises(ValueError):
+            validate_receipts(missing, self.root, self.root)
+        (self.root / "upgrade.json").write_text("tampered receipt")
+        with self.assertRaises(ValueError):
+            validate_receipts(evidence, self.root, self.root)
 
     def test_wrong_database_scope_and_bounds_rejected(self):
         verifier = Verifier.__new__(Verifier)

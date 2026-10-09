@@ -101,8 +101,15 @@ container UTC epochs must agree within ten seconds; this does NOT certify NTP.
 Actual non-admin business Chrome cases require `CSA_READONLY_BROWSER_OK`,
 `CSA_PEER_BROWSER_OK` and `CSA_ACTION_BROWSER_OK` signals in both fresh-six and
 baseline-update runs. Native preflight is not relabeled business proof. The
-checked-in actions mapping covers every inherited runtime requirement; external
-cumulative security/review facts are recorded separately, never self-approved.
+checked-in cumulative mapping covers all 49 inherited/final requirements. Earlier
+stage masking/missing cumulative receipts fail closed. Actual source/command/
+artifact hashes and the archived exact independent assessment packet feed
+`cumulative-evidence.json`; CUM-01 through CUM-04 expose exact-SHA externally
+owned pending review obligations. `passed`/`runtime_passed` are runtime results;
+`canonical_full` means complete runtime coverage, not acceptance approval.
+`acceptance_passed` remains false: no file or caller payload can award native
+approval. Final immutable Gilfoyle runs and the guarded delivery path own that
+separate decision. See the cumulative architecture document for the evidence map.
 
 Installed Odoo 19 `tests.loader` enumerates imported cases and selector/phase
 membership. Native `startTest` log identities and final post-teardown aggregate
