@@ -39,6 +39,55 @@ The verifier's synthetic fixture setup and independent cursor/failure transactio
 
 ## Native and financial non-effects
 
+### Parent-company writer inventory and creation-time site identity
+
+C4-ACT-PARENT-WRITER-001 is closed at the producer, not by pretending cache
+invalidation refreshes REPEATABLE READ. `csa_core.models.csa_domain.CsaDropSite.write`
+checks native caller write access, then rejects any different `company_id` before
+any write. This applies to every site, including unreferenced/inactive records,
+multi-record writes and ordinary sudo. A company's site identity is fixed by
+native creation and company checks; same-company and name/address/host/capacity/
+active metadata writes retain their existing ACL/rule and ORM behavior. There
+is no context exception, special repair API, schema, broader sudo or manual
+transaction management. This is an intentional compatibility narrowing: an
+unused site cannot be reassigned to another farm either. Create a distinct site
+in that farm, without retargeting historical records. A referenced-only search
+was rejected because a concurrent reference producer could be invisible to its
+snapshot. Unconditional identity cannot lose that race and needs no additional
+shared site revision or cross-module lock ordering.
+
+The actual `_member_action_coherent` inputs and producer coverage are:
+
+| Parent/field consumed | Actual producer and boundary |
+| --- | --- |
+| Entitlement membership/distribution/company and stored site | Generated private creation; generic identity writes denied; `_write_authorized` and generation use distribution's season gate. Company derives from immutable referenced distribution/season identity. |
+| Entitlement override/effective site | Manager-only `action_set_drop_site_override` through gated `_write_authorized`; native company checks; effective site is derived. Every pointed-to site's company is immutable at the core writer. |
+| Membership partner/plan/site and stored season/company | Core ordinary `write` enters distribution's membership/season gate; dated history cannot cross seasons. Generation (including sale confirmation) and cancellation share that gate. Site-company identity remains stable regardless of when a reference is created. |
+| Plan season/company/default site/active | Distribution `CsaSharePlan.write` shares season gate, forbids referenced season reparenting; company derives from season; native same-company site checks. Every default site's company is fixed independently of portal/stock. |
+| Season company/state and distribution season/date/company/state | Distribution season/distribution write/transition/cancel hooks share season gate; referenced company/season/date identity edits are denied. Distribution company derives from season. |
+| Site company in stored, override/effective, membership and plan-default positions | One unconditional core `CsaDropSite.write` producer guard covers all positions before any supported reparenting effect, even where all four positions refer to distinct sites. `res.company` IDs are immutable native record identity. |
+| Other original authority (original user partner/company authorization and trusted config) | Re-resolved by `_member_action_scope`, not domain-parent fields; no new user/configuration authority or changes in this correction. Their administration remains outside this site's producer invariant. |
+
+Allocation proposal/approval, member lock, policy revision, fulfillment generation
+and state-affecting CSA stock services retain the existing season-gate boundary;
+the new site guard requires only `base`, so optional adapter boundaries and
+original manager stock authority are unchanged. No supported domain-parent
+company writer in the predicate bypasses either a stable identity or its
+existing revision gate. Raw SQL corruption/third-party private ORM bypasses are
+not supported writer APIs or repaired by this increment.
+
+Canonical independent-cursor tests cover writer-first with an already established
+member RR snapshot and request-first with an uncommitted held member decision,
+for skip and donation intent. Each uses an ordinary multi-company non-admin
+manager and four distinct site roles: the writer is refused with no site/gate/
+metadata/evidence effect, the coherent member control commits once, and later
+refused reparenting/replay/receipt lookup leave the same decision unchanged.
+Real-session HttpCase regressions additionally exercise generic unavailable
+submission/replay/receipt access after test-owned retained corruption of each
+site role, preserving state/gates/event/receipt/native/financial snapshots.
+This synthetic corruption is not a production retargeting/repair path; shared
+HttpCase cursors are not the separate barrier concurrency evidence.
+
 Member disposition changes only dated entitlement state, append-only operator evidence/receipt and private gate revisions. It excludes that entitlement from current native allocation eligibility but never rewrites approved allocation, picking/move/line/quant/lot/batch/custody/accounting/sale records. Tests compare stored native and financial snapshots and exercise real allocation/fulfillment closure. Skip is not a refund/credit/makeup; donation intent is not physical donation, tax receipt or stock movement. Authorized native handoff remains the sole delivered boundary; existing stock/custody/roster/loading/reconciliation/missed-correction tests remain mandatory.
 
 ## Evidence and recovery

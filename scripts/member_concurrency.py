@@ -11,7 +11,7 @@ import uuid
 from unittest.mock import patch
 
 from odoo import Command, api
-from odoo.exceptions import AccessError, LockError
+from odoo.exceptions import AccessError, LockError, ValidationError
 from odoo.service.model import retrying
 from odoo.service import model as service_model
 from psycopg2.errors import SerializationFailure
@@ -51,7 +51,7 @@ def setup(label, limit=2):
     target_ids = membership.entitlement_ids.sorted('distribution_date').ids
     fixture = dict(label=label, manager=manager.id, member=member.id, season=season.id,
                    membership=membership.id, distributions=distributions.ids, targets=target_ids,
-                   plan=plan.id, company=company.id, values=values, key=str(uuid.uuid4()))
+                   plan=plan.id, site=site.id, company=company.id, values=values, key=str(uuid.uuid4()))
     env.cr.commit()  # TEST-OWNED persisted fixture, never business code.
     return fixture
 
@@ -288,6 +288,103 @@ with registry.cursor() as cr:
     assert len(attempts) == service_model.MAX_TRIES_ON_CONCURRENCY_FAILURE
 assert evidence(f)['accepted'] == 0
 results.append({'case': 'native_whole_request_retry_exhaustion_no_success', 'passed': True, 'attempts': len(attempts), **evidence(f)})
+
+def setup_site_identity(label):
+    fixture = setup(label)
+    alternate = env['res.company'].create({'name': 'SYNTHETIC ' + label + ' alternate farm'})
+    env['res.users'].browse(fixture['manager']).write({'company_ids': [Command.link(alternate.id)]})
+    sites = env['csa.drop.site'].create([{'name': 'SYNTHETIC ' + label + role} for role in (' plan', ' membership', ' override')])
+    env['csa.share.plan'].browse(fixture['plan']).write({'default_drop_site_id': sites[0].id})
+    env['csa.membership'].browse(fixture['membership']).write({'drop_site_id': sites[1].id})
+    env['csa.entitlement'].with_user(fixture['manager']).browse(fixture['targets'][0]).action_set_drop_site_override(sites[2].id, 'SYNTHETIC concurrency setup')
+    fixture.update(alternate=alternate.id, sites=[fixture['site']] + sites.ids)
+    env.cr.commit()  # TEST-owned complete, distinct-site fixture only.
+    return fixture
+
+
+def site_identity_snapshot(fixture):
+    with registry.cursor() as cr:
+        e = api.Environment(cr, fixture['manager'], context(fixture))
+        records = (e['csa.season'].browse(fixture['season']), e['csa.membership'].browse(fixture['membership']),
+                   e['csa.distribution'].browse(fixture['distributions']), e['csa.entitlement'].browse(fixture['targets']),
+                   e['csa.drop.site'].browse(fixture['sites']))
+        data = {'records': [r.read() for r in records]}
+        for name in ('csa.member.request.receipt', 'csa.entitlement.operator.event'):
+            data[name] = e[name].search([('entitlement_id', 'in', fixture['targets'])], order='id').read()
+        # Test-only global non-effect observation is not an accounting grant.
+        data['native_counts'] = {name: e[name].sudo().search_count([]) for name in (
+            'csa.stock.fulfillment', 'stock.picking', 'stock.move', 'stock.move.line',
+            'stock.quant', 'stock.lot', 'stock.picking.batch', 'account.move', 'account.move.line')}
+        return json.loads(json.dumps(data, default=str, sort_keys=True))
+
+
+def refuse_site_company_writer(fixture):
+    with registry.cursor() as cr:
+        e = api.Environment(cr, fixture['manager'], {'allowed_company_ids': [fixture['company'], fixture['alternate']]})
+        refused = []
+        def write_all():
+            for site in e['csa.drop.site'].browse(fixture['sites']):
+                try:
+                    with cr.savepoint():
+                        site.write({'company_id': fixture['alternate'], 'name': 'SYNTHETIC forbidden retarget'})
+                except ValidationError:
+                    refused.append(site.id)
+                else:
+                    raise AssertionError('Supported site-company writer changed authority')
+        retrying(write_all, e)
+        assert refused == fixture['sites']
+        return len(refused)
+
+
+def site_company_race(action, ordering):
+    fixture = setup_site_identity('site_' + ordering + '_' + action)
+    before = site_identity_snapshot(fixture)
+    ready, release = threading.Event(), threading.Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        if ordering == 'writer_first':
+            with registry.cursor() as cr:
+                e = api.Environment(cr, fixture['member'], context(fixture))
+                cr.execute('SHOW transaction_isolation')  # TEST-only snapshot proof.
+                assert cr.fetchone()[0] == 'repeatable read'
+                target = e['csa.entitlement']._member_action_target(fixture['targets'][0], e['csa.entitlement']._member_action_scope())
+                assert target._member_action_coherent((e.user.partner_id.id, fixture['company']))
+                ready.set()
+                def writer():
+                    assert ready.wait(30)
+                    return refuse_site_company_writer(fixture)
+                assert pool.submit(writer).result(timeout=30) == 4
+                assert site_identity_snapshot(fixture) == before
+                reference = retrying(lambda: submit(e, fixture, action), e)
+        else:
+            first = pool.submit(held_request, fixture, action, 0, fixture['key'], ready, release)
+            try:
+                assert ready.wait(30), 'Site race request barrier timed out'
+                assert refuse_site_company_writer(fixture) == 4
+                assert site_identity_snapshot(fixture) == before
+            finally:
+                release.set()
+            reference = first.result(timeout=30)
+    stored = site_identity_snapshot(fixture)
+    expected = 'skipped' if action == 'skip' else 'donation_intent'
+    assert evidence(fixture) == {'receipts': 1, 'accepted': 1, 'events': 1, 'states': [expected, 'scheduled']}
+    assert stored['native_counts'] == before['native_counts']
+    assert refuse_site_company_writer(fixture) == 4
+    with registry.cursor() as cr:
+        e = api.Environment(cr, fixture['member'], context(fixture))
+        assert retrying(lambda: submit(e, fixture, action), e) == reference
+        receipt = e['csa.entitlement']._get_member_receipt(reference)
+        assert receipt['outcome'] == 'accepted' and receipt['action'] == action
+    assert site_identity_snapshot(fixture) == stored
+    results.append({'case': 'site_company_' + ordering + '_' + action, 'passed': True,
+                    'ordinary_nonadmin_writer_refused': True, 'distinct_sites_covered': 4,
+                    'writer_no_gate_or_metadata_effect': True, 'coherent_control_accepted': True,
+                    'exact_replay_receipt_unchanged': True, 'native_financial_counts_unchanged': True,
+                    **evidence(fixture)})
+
+
+for action in ('skip', 'donation_intent'):
+    for ordering in ('writer_first', 'request_first'):
+        site_company_race(action, ordering)
 
 print('CSA_CONCURRENCY_JSON=' + json.dumps({'passed': True, 'independent_cursors': True,
     'native_locks_not_mocked': True, 'framework_retrying': True, 'cases': results}, sort_keys=True))

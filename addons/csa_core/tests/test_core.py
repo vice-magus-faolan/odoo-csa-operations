@@ -135,3 +135,29 @@ class TestCsaCore(TransactionCase):
             allowed_company_ids=[other_company.id]
         ).search([])
         self.assertEqual(visible, other_membership)
+
+    def test_drop_site_company_is_creation_identity_without_optional_modules(self):
+        other = self.env["res.company"].create({"name": "SYNTHETIC site identity farm"})
+        self.manager.write({"company_ids": [(4, other.id)]})
+        sites = self.env["csa.drop.site"].create([
+            {"name": "SYNTHETIC unused site", "company_id": self.company.id},
+            {"name": "SYNTHETIC other farm site", "company_id": other.id},
+        ])
+        manager_sites = (self.site | sites).with_user(self.manager).with_context(
+            allowed_company_ids=[self.company.id, other.id]
+        )
+        before = manager_sites.read()
+        # Includes a referenced and an unreferenced site, and a mixed batch
+        # whose first row would otherwise be a same-company metadata write.
+        for records, company in ((self.site, other), (sites[:1], other), (sites, self.company)):
+            with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                records.with_env(manager_sites.env).write({"company_id": company.id, "name": "SYNTHETIC forbidden retarget"})
+        self.assertEqual(manager_sites.read(), before)
+        with self.assertRaises(ValidationError), self.env.cr.savepoint():
+            self.site.sudo().with_context(csa_identity_override=True).write({"company_id": other.id})
+        with self.assertRaises(AccessError), self.env.cr.savepoint():
+            self.site.with_user(self.env.ref("base.public_user")).write({"company_id": self.company.id})
+        self._as_manager(self.site).write({"company_id": self.company.id, "capacity": 3})
+        self.assertEqual(self.site.company_id, self.company)
+        self.assertEqual(self.site.capacity, 3)
+        self.assertEqual(sites[1].company_id, other)

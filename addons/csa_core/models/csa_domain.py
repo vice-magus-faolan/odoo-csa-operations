@@ -38,6 +38,18 @@ class CsaDropSite(models.Model):
     capacity = fields.Integer(default=0, help="Zero means that site capacity is not constrained in Cycle 1.")
     active = fields.Boolean(default=True)
 
+    def write(self, values):
+        self.check_access("write")
+        # Company is creation-time site identity, even before references exist.
+        # A referenced-only search is unsafe against concurrent link creation
+        # and a member's REPEATABLE READ snapshot. No supported writer may
+        # change this parent, so every consumer observes the same company.
+        if "company_id" in values and any(
+            values["company_id"] != site.company_id.id for site in self
+        ):
+            raise ValidationError(_("A CSA drop site's company is immutable. Create a new site for another company."))
+        return super().write(values)
+
     @api.constrains("capacity")
     def _check_capacity(self):
         for site in self:

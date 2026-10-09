@@ -323,6 +323,67 @@ class TestCsaPortalActions(HttpCase):
     def test_http_donation_parent_season_coherence_submission_replay_receipt(self):
         self._assert_http_parent_season_coherence('donation_intent')
 
+    def _assert_http_site_company_identity(self, action):
+        self._policy()
+        alternate = self.env['res.company'].create({'name': 'SYNTHETIC HTTP site identity farm'})
+        self.manager.write({'company_ids': [Command.link(alternate.id)]})
+        extra = self.env['csa.drop.site'].create([
+            {'name': 'SYNTHETIC HTTP ' + role} for role in ('plan site', 'membership site', 'override site')
+        ])
+        self.plan.with_user(self.manager).write({'default_drop_site_id': extra[0].id})
+        self.own.with_user(self.manager).write({'drop_site_id': extra[1].id})
+        self.target.with_user(self.manager).action_set_drop_site_override(extra[2].id, 'SYNTHETIC test-only pickup override')
+        sites = self.site | extra
+        manager_sites = sites.with_user(self.manager).with_context(allowed_company_ids=[self.env.company.id, alternate.id])
+        self._login()
+        with self._clock():
+            fields = self._form(action=action)
+            before = self._decision_snapshot()
+            site_before = sites.read()
+            for site in manager_sites:
+                with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                    site.write({'company_id': alternate.id, 'name': 'SYNTHETIC forbidden company retarget'})
+            self.assertEqual(sites.read(), site_before)
+            self.assertEqual(self._decision_snapshot(), before)
+            location = self._post(fields).headers['Location']
+            self.assertEqual(self.target.state, 'skipped' if action == 'skip' else 'donation_intent')
+            self.assertEqual(self.env['csa.member.request.receipt'].search_count([('entitlement_id', '=', self.target.id)]), 1)
+            self.assertEqual(self.env['csa.entitlement.operator.event'].search_count([('entitlement_id', '=', self.target.id)]), 1)
+            accepted = self._decision_snapshot()
+            for site in manager_sites:
+                with self.assertRaises(ValidationError), self.env.cr.savepoint():
+                    site.write({'company_id': alternate.id})
+            self.assertEqual(self._post(fields).headers['Location'], location)
+            self._get(location)
+            self.assertEqual(self._decision_snapshot(), accepted)
+
+            # An unsupported test-owned retained corruption still denies both
+            # replay and receipt lookup. Each distinct authorization site is
+            # exercised; there is no production repair or bypass endpoint.
+            missing = self._post(fields, target=self.env['csa.entitlement'].browse(2147483647), status=404)
+            missing_receipt = self._get('/my/csa/receipts/' + str(uuid.uuid4()), 404)
+            for site in sites:
+                self.env.flush_all()
+                self.env.cr.execute('UPDATE csa_drop_site SET company_id=%s WHERE id=%s', [alternate.id, site.id])
+                self.env.invalidate_all()
+                corrupt = self._decision_snapshot()
+                self.assertEqual(self._post(fields, status=404).content, missing.content)
+                self.assertEqual(self._post(dict(fields, request_id=str(uuid.uuid4())), status=404).content, missing.content)
+                self.assertEqual(self._get(location, 404).content, missing_receipt.content)
+                self.env.invalidate_all()
+                self.assertEqual(self._decision_snapshot(), corrupt)
+                self.env.cr.execute('UPDATE csa_drop_site SET company_id=%s WHERE id=%s', [self.env.company.id, site.id])
+                self.env.invalidate_all()
+            self.assertEqual(self._post(fields).headers['Location'], location)
+            self._get(location)
+            self.assertEqual(self._decision_snapshot(), accepted)
+
+    def test_http_skip_site_company_identity_rejection_replay_receipt(self):
+        self._assert_http_site_company_identity('skip')
+
+    def test_http_donation_site_company_identity_rejection_replay_receipt(self):
+        self._assert_http_site_company_identity('donation_intent')
+
     def test_http_skip_access_fault_atomic_recovery_replay(self):
         self._assert_http_controlled_rollback('skip', AccessError, 404)
 

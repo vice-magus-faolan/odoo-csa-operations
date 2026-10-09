@@ -144,6 +144,32 @@ class TestVerifierGuards(unittest.TestCase):
         with self.assertRaises(ValueError):
             verifier.validate_check(check)
 
+    def test_missing_parent_writer_concurrency_proof_rejected(self):
+        verifier = Verifier.__new__(Verifier)
+        verifier.artifacts = self.root
+        verifier.checks = {}
+        original = [
+            'request_first_duplicate_busy_replay_lock_snapshot', 'request_first_parallel_member_lock_busy_then_snapshot',
+            'conflicting_parallel_dispositions', 'parallel_different_date_membership_quota', 'lock_first_stale_RR',
+            'membership_cancel_first', 'distribution_cancel_first', 'ownership_change_first', 'policy_edit_first',
+            'native_fulfillment_first', 'generation_stale_eligible_count', 'cutoff_crosses_retry',
+            'independent_transaction_fault_rollback', 'native_whole_request_retry_exhaustion_no_success',
+        ]
+        parents = ['site_company_' + order + '_' + action for order in ('writer_first', 'request_first')
+                   for action in ('skip', 'donation_intent')]
+        result = dict(passed=True, independent_cursors=True, native_locks_not_mocked=True, framework_retrying=True)
+        verifier.shell = MagicMock()
+        for missing in parents:
+            result['cases'] = [{'case': name, 'passed': True} for name in original + parents if name != missing]
+            verifier.shell.return_value = 'CSA_CONCURRENCY_JSON=' + json.dumps(result)
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                verifier.member_concurrency('synthetic_db')
+        self.assertNotIn('member-concurrency', verifier.checks)
+        result['cases'] = [{'case': name, 'passed': True} for name in original + parents]
+        verifier.shell.return_value = 'CSA_CONCURRENCY_JSON=' + json.dumps(result)
+        verifier.member_concurrency('synthetic_db')
+        self.assertTrue(verifier.checks['member-concurrency']['passed'])
+
     def test_unmapped_stage_requirement_rejected(self):
         verifier = Verifier.__new__(Verifier)
         verifier.root = self.root

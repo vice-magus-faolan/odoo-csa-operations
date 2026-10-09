@@ -374,6 +374,8 @@ class Verifier:
             "ownership_change_first", "policy_edit_first", "native_fulfillment_first",
             "generation_stale_eligible_count", "cutoff_crosses_retry",
             "independent_transaction_fault_rollback", "native_whole_request_retry_exhaustion_no_success",
+            "site_company_writer_first_skip", "site_company_request_first_skip",
+            "site_company_writer_first_donation_intent", "site_company_request_first_donation_intent",
         }
         cases = result.get("cases", [])
         if (not all(result.get(key) is True for key in ("passed", "independent_cursors", "native_locks_not_mocked", "framework_retrying"))
