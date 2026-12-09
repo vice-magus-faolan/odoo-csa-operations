@@ -31,6 +31,19 @@ and ADR 0006 for the field/security/runtime contract and explicit test limitatio
 
 See [`docs/project-brief.md`](docs/project-brief.md) for the complete product brief and [`docs/development.md`](docs/development.md) for remote-stack startup, verification, retention, and recovery.
 
+## Development installation
+
+The CSA add-ons have been tested with Odoo 19 Community and PostgreSQL in a
+development environment. Use a disposable database for evaluation.
+
+1. Add this repository’s `addons/` directory to Odoo’s `addons_path`, keeping
+   the standard Odoo add-on paths. The test containers use `/mnt/extra-addons`.
+2. Restart the development server. With developer mode enabled, choose
+   **Apps → Update Apps List** and clear the default **Apps** filter to find the
+   CSA modules by technical name.
+3. Install the modules you need; Odoo installs their declared dependencies.
+   `csa_portal` is optional and is not required by the other CSA modules.
+
 ## Repository verification
 
 ```bash
@@ -42,3 +55,17 @@ For the remote Odoo/PostgreSQL startup and installability proof, run:
 ```bash
 ./scripts/verify_stack.sh
 ```
+
+## License
+
+The six CSA add-ons declare `LGPL-3` (GNU Lesser General Public License version
+3). CSA-owned documentation, scripts, and configuration in this repository
+are also licensed under GNU LGPL v3. See [LICENSE](LICENSE) and the companion
+GNU GPL v3 text in [COPYING.GPL-3](COPYING.GPL-3), on which the LGPL is based.
+This grant does not cover Odoo, PostgreSQL, or other third-party software or
+materials; those remain subject to their own terms.
+
+## Contributing and security
+
+See [Contributing](CONTRIBUTING.md) for the pull request workflow and
+[Security](SECURITY.md) for vulnerability reporting.
