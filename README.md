@@ -36,7 +36,7 @@ See [`docs/project-brief.md`](docs/project-brief.md) for the complete product br
 The CSA add-ons have been tested with Odoo 19 Community and PostgreSQL in a
 development environment. Use a disposable database for evaluation.
 
-1. Add this repository’s `addons/` directory to Odoo’s `addons_path`, keeping
+1. Add this repository's `addons/` directory to Odoo's `addons_path`, keeping
    the standard Odoo add-on paths. The test containers use `/mnt/extra-addons`.
 2. Restart the development server. With developer mode enabled, choose
    **Apps → Update Apps List** and clear the default **Apps** filter to find the
