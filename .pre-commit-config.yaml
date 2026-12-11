@@ -4,5 +4,12 @@ repos:
     hooks:
       - id: oca-checks-odoo-module
         files: ^addons/
+        exclude: ^addons/csa_portal/
+      - id: oca-checks-odoo-module
+        alias: csa-portal-module
+        name: Checks for the CSA portal module
+        files: ^addons/csa_portal/
+        # ADR 0006 requires an intentionally unloaded, header-only ACL scaffold.
+        args: [--disable=file-not-used]
       - id: oca-checks-po
-        files: ^addons/
+        files: ^addons/.*[.]pot?$
