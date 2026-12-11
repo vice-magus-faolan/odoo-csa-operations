@@ -1,0 +1,8 @@
+repos:
+  - repo: https://github.com/OCA/odoo-pre-commit-hooks
+    rev: 9729f4adc7fe126fba593ce248b0692bc6fc3be2 # v0.1.7
+    hooks:
+      - id: oca-checks-odoo-module
+        files: ^addons/
+      - id: oca-checks-po
+        files: ^addons/

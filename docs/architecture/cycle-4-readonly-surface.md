@@ -1,5 +1,8 @@
 # Cycle 4 read-only portal security surface
 
+> Historical Cycle 4 evidence. For the current command, prerequisites and
+> resource lifecycle, see [development verification](../development.md).
+
 This increment targets Odoo 19 Community 19.0-20260908 and is Odoo-compatible,
 not OCA-conformant. It preserves the original five addon dependency lists and
 LGPL-3 licenses. `csa_portal` depends only on `csa_distribution, portal` and

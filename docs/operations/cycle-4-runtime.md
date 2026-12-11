@@ -1,5 +1,8 @@
 # Cycle 4 isolated runtime and verification contract
 
+> Historical Cycle 4 evidence. For the current command, prerequisites and
+> resource lifecycle, see [development verification](../development.md).
+
 This is a development/test runtime, not deployment. The repository is Odoo 19
 Community-compatible, independently authored LGPL-3; it does not claim OCA
 conformity. Legacy no-policy Cycle 1–3 behavior is preserved. `csa_portal` is an

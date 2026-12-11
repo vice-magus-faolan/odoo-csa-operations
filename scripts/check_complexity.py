@@ -6,7 +6,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [ROOT / "scripts" / name for name in (
-    "check_modules.py", "verification.py", "cumulative_evidence.py", "runtime_probe.py", "upgrade_fixture.py", "test_discovery.py",
+    "check_modules.py", "verification.py", "upgrade_fixture.py", "test_discovery.py",
 )] + list((ROOT / "addons/csa_portal").rglob("*.py"))
 FILES += [path for module in ('csa_distribution', 'csa_allocation', 'csa_stock')
           for path in (ROOT / 'addons' / module / 'models').glob('csa_member_*.py')]

@@ -1,4 +1,8 @@
-# Separate from deployment Compose. Every caller must provide explicit -p.
+# Invoked only by the verifier with an explicit, freshly generated project name.
+networks:
+  default:
+    internal: true
+
 services:
   db:
     image: postgres@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
@@ -7,7 +11,7 @@ services:
       POSTGRES_USER: odoo
       POSTGRES_PASSWORD: csa-isolated-fixture-only
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -U odoo -d postgres"]
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, odoo, -d, postgres]
       interval: 2s
       timeout: 5s
       retries: 60
@@ -15,11 +19,11 @@ services:
       - postgres-data:/var/lib/postgresql/data
     mem_limit: 768m
     cpus: 0.75
-    # Jimmy-approved test-only recovery, 2026-10-09: retained registry DSM
-    # exhausted the 256 MiB ceiling. Total memory/CPU and free guard unchanged.
+    # Odoo registry installation uses PostgreSQL dynamic shared memory.
     shm_size: 512m
   odoo:
-    image: ${CSA_TEST_IMAGE:?The verifier supplies an immutable test image ID}
+    image: ${CSA_TEST_IMAGE:?Run scripts/verify.sh to build the test image}
+    pull_policy: never
     environment:
       HOST: db
       PORT: "5432"
@@ -27,20 +31,10 @@ services:
       PASSWORD: csa-isolated-fixture-only
       CHROME_BIN: /usr/bin/google-chrome
       ODOO_TEST_FAILURE_RETRIES: "0"
-    group_add: ["1002"]
+      PYTHONDONTWRITEBYTECODE: "1"
+    # Cover the base image anonymous add-ons volume. Test code is in the image.
+    tmpfs: [/mnt/extra-addons]
     volumes:
-      - type: bind
-        source: ${CSA_TEST_SOURCE:?The verifier supplies a verified source}
-        target: /mnt/extra-addons
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${CSA_TEST_SCRIPTS:?The verifier supplies frozen harness scripts}
-        target: /mnt/verify
-        read_only: true
-        bind:
-          create_host_path: false
       - odoo-data:/var/lib/odoo
     mem_limit: 2g
     cpus: 1.5

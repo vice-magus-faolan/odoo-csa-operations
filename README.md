@@ -29,7 +29,7 @@ and ADR 0006 for the field/security/runtime contract and explicit test limitatio
 - Optional concerns stay out of the MVP until evidence justifies them.
 - Generated entitlements, fulfillment, and batches must be idempotent.
 
-See [`docs/project-brief.md`](docs/project-brief.md) for the complete product brief and [`docs/development.md`](docs/development.md) for remote-stack startup, verification, retention, and recovery.
+See [`docs/project-brief.md`](docs/project-brief.md) for the complete product brief and [`docs/development.md`](docs/development.md) for development verification and recovery.
 
 ## Development installation
 
@@ -37,7 +37,7 @@ The CSA add-ons have been tested with Odoo 19 Community and PostgreSQL in a
 development environment. Use a disposable database for evaluation.
 
 1. Add this repository's `addons/` directory to Odoo's `addons_path`, keeping
-   the standard Odoo add-on paths. The test containers use `/mnt/extra-addons`.
+   the standard Odoo add-on paths.
 2. Restart the development server. With developer mode enabled, choose
    **Apps → Update Apps List** and clear the default **Apps** filter to find the
    CSA modules by technical name.
@@ -46,15 +46,14 @@ development environment. Use a disposable database for evaluation.
 
 ## Repository verification
 
+From a clean, full Git checkout on a supported Docker development host, run:
+
 ```bash
 ./scripts/verify.sh
 ```
 
-For the remote Odoo/PostgreSQL startup and installability proof, run:
-
-```bash
-./scripts/verify_stack.sh
-```
+For requirements, offline checks and what the command runs and cleans up, see
+[development verification](docs/development.md).
 
 ## License
 
