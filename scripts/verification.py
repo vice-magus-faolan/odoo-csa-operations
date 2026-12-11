@@ -38,6 +38,12 @@ CONCURRENCY_CASES = {
     "site_company_writer_first_skip", "site_company_request_first_skip",
     "site_company_writer_first_donation_intent", "site_company_request_first_donation_intent",
 }
+# The base image's unused default add-on path can warn before any tests run.
+DEFAULT_ADDON_PATH_WARNING = re.compile(
+    r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} \d+ WARNING \? odoo\.tools\.config: "
+    r"option addons_path, invalid addons directory '/mnt/extra-addons', skipped[ \t]*$",
+    re.MULTILINE,
+)
 RESOURCE_LISTS = {"containers": ("container", "ls", "-aq"),
                   "volumes": ("volume", "ls", "-q"),
                   "networks": ("network", "ls", "-q")}
@@ -93,7 +99,8 @@ def test_results(log, discovery, modules):
         raise ValueError("Missing or unsuccessful final native Odoo result")
     if Counter(selected) != Counter(executed) or len(set(selected)) != len(selected):
         raise ValueError("Selected/executed test identity mismatch or retry")
-    if re.search(r"\bskipped\b|Retrying a failed test|Test suite halted", log, re.I):
+    test_log = DEFAULT_ADDON_PATH_WARNING.sub("", log)
+    if re.search(r"\bskipped\b|Retrying a failed test|Test suite halted", test_log, re.I):
         raise ValueError("Required test skipped, retried or suite halted")
     if PORTAL in modules and not all(mark in log for mark in BROWSER_SIGNALS):
         raise ValueError("Required member browser success signal absent")

@@ -48,6 +48,20 @@ class NativeEvidenceTests(unittest.TestCase):
     def test_selected_test_matches_native_execution(self):
         self.assertEqual(verify.test_results(self.start + self.totals, self.discovery, ["csa_core"]), [self.case])
 
+    def test_default_addon_path_warning_is_not_a_skipped_test(self):
+        warning = ("2026-12-11 18:14:37,421 7 WARNING ? odoo.tools.config: option addons_path, "
+                   "invalid addons directory '/mnt/extra-addons', skipped \n")
+        log = warning * 2 + self.start + self.totals
+        self.assertEqual(verify.test_results(log, self.discovery, ["csa_core"]), [self.case])
+        for bad_log in (
+            log + "odoo.addons.csa_core.tests.test_core: skipped TestCore.test_example\n",
+            log.replace("/mnt/extra-addons", "/opt/csa/addons"),
+            log.replace("odoo.tools.config:", "odoo.tests.result:"),
+            log.replace(", skipped \n", ", skipped TestCore.test_example\n"),
+        ):
+            with self.subTest(log=bad_log), self.assertRaisesRegex(ValueError, "Required test skipped"):
+                verify.test_results(bad_log, self.discovery, ["csa_core"])
+
     def test_missing_skipped_retried_failed_or_duplicate_results_cannot_pass(self):
         log = self.start + self.totals
         invalid = ("", self.start, "0 failed, 0 error(s) of 0 tests\n",
