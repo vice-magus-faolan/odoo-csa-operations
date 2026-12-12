@@ -1,0 +1,55 @@
+name: CSA verification
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: csa-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Validate repository, add-on boundaries and verifier logic
+        run: ./scripts/verify.sh --static
+      - name: Check Odoo add-on manifests, XML and CSV with OCA hooks
+        run: |
+          python3 -m pip install pre-commit==4.3.0
+          pre-commit run --all-files --show-diff-on-failure
+
+  odoo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Run the contributor verifier and its controlled-failure check
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          args=()
+          if [[ -n "$PR_BASE" ]]; then args+=(--pr-base "$PR_BASE"); fi
+          timeout --kill-after=6m 70m ./scripts/verify.sh "${args[@]}" --check-failure-cleanup
+      - name: Retain logs from failed verification only
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: csa-verification-failure
+          path: artifacts/verify/
+          if-no-files-found: ignore
+          retention-days: 7

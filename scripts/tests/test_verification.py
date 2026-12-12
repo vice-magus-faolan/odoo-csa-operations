@@ -1,0 +1,183 @@
+"""Offline tests for verifier decisions; no Docker or Odoo is started here."""
+
+import copy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import verification as verify
+from check_modules import ORIGINAL_DEPENDENCIES, PORTAL_DEPENDENCIES, approved_modules, check_manifest
+
+
+class SelectionTests(unittest.TestCase):
+    def test_changed_addon_expands_transitively_not_to_unrelated_addons(self):
+        selected = set(verify.affected_modules(["addons/csa_distribution/models/x.py"]))
+        self.assertEqual(selected, {"csa_distribution", "csa_sale", "csa_allocation", "csa_stock", "csa_portal"})
+        self.assertEqual(verify.affected_modules(["addons/csa_stock/tests/x.py"]), ("csa_stock",))
+
+    def test_shared_and_unknown_paths_fail_open_to_full_verification(self):
+        for path in ("scripts/verification.py", ".github/workflows/ci.yml", "addons/unknown/a.py"):
+            with self.subTest(path=path):
+                self.assertEqual(verify.affected_modules([path]), tuple(verify.DEPENDENCIES))
+
+    def test_only_documentation_skips_native_tests(self):
+        self.assertEqual(verify.affected_modules(["README.md", "docs/guide.md"]), ())
+        self.assertEqual(verify.select_modules(None, "irrelevant"), tuple(verify.DEPENDENCIES))
+        with self.assertRaises(ValueError):
+            verify.select_modules("--help", "irrelevant")
+
+    def test_pr_selection_uses_merge_base_and_considers_both_sides_of_moves(self):
+        with patch.object(verify, "git", side_effect=[b"ancestor\n", b"addons/csa_core/old.py\0docs/new.md\0"]) as git:
+            self.assertEqual(verify.select_modules("a" * 40, "head"), tuple(verify.DEPENDENCIES))
+        git.assert_any_call("diff", "--name-only", "--no-renames", "-z", "ancestor", "head", "--")
+
+
+class NativeEvidenceTests(unittest.TestCase):
+    case = "odoo.addons.csa_core.tests.test_core.TestCore.test_example"
+    start = "odoo.addons.csa_core.tests.test_core: Starting TestCore.test_example ...\n"
+    totals = "0 failed, 0 error(s) of 1 tests\n"
+
+    def setUp(self):
+        self.discovery = {"imported": [self.case], "selected": {"at_install": [self.case], "post_install": []}}
+
+    def test_selected_test_matches_native_execution(self):
+        self.assertEqual(verify.test_results(self.start + self.totals, self.discovery, ["csa_core"]), [self.case])
+
+    def test_default_addon_path_warning_is_not_a_skipped_test(self):
+        warning = ("2026-12-11 18:14:37,421 7 WARNING ? odoo.tools.config: option addons_path, "
+                   "invalid addons directory '/mnt/extra-addons', skipped \n")
+        log = warning * 2 + self.start + self.totals
+        self.assertEqual(verify.test_results(log, self.discovery, ["csa_core"]), [self.case])
+        for bad_log in (
+            log + "odoo.addons.csa_core.tests.test_core: skipped TestCore.test_example\n",
+            log.replace("/mnt/extra-addons", "/opt/csa/addons"),
+            log.replace("odoo.tools.config:", "odoo.tests.result:"),
+            log.replace(", skipped \n", ", skipped TestCore.test_example\n"),
+        ):
+            with self.subTest(log=bad_log), self.assertRaisesRegex(ValueError, "Required test skipped"):
+                verify.test_results(bad_log, self.discovery, ["csa_core"])
+
+    def test_missing_skipped_retried_failed_or_duplicate_results_cannot_pass(self):
+        log = self.start + self.totals
+        invalid = ("", self.start, "0 failed, 0 error(s) of 0 tests\n",
+                   log + "skipped TestCore.test_example", log + "Retrying a failed test",
+                   log.replace("0 failed", "1 failed"), log.replace("0 error", "1 error"),
+                   self.start + self.start + self.totals.replace("1 tests", "2 tests"))
+        for output in invalid:
+            with self.subTest(log=output), self.assertRaises(ValueError):
+                verify.test_results(output, self.discovery, ["csa_core"])
+
+    def test_wrong_executed_identity_and_absent_discovery_cannot_pass(self):
+        invalid = copy.deepcopy(self.discovery)
+        invalid["imported"] = []
+        with self.assertRaisesRegex(ValueError, "not imported"):
+            verify.test_results(self.start + self.totals, invalid, ["csa_core"])
+        with self.assertRaisesRegex(ValueError, "identity mismatch"):
+            verify.test_results(self.start.replace("test_example", "test_other") + self.totals,
+                                self.discovery, ["csa_core"])
+        with self.assertRaisesRegex(ValueError, "Missing native test discovery"):
+            verify.test_results(self.start + self.totals, self.discovery, ["csa_core", "csa_portal"])
+
+    def test_portal_requires_all_real_browser_markers(self):
+        case = self.case.replace("csa_core", "csa_portal")
+        discovery = {"imported": [case], "selected": {"post_install": [case]}}
+        log = self.start.replace("csa_core", "csa_portal") + self.totals
+        for missing in verify.BROWSER_SIGNALS:
+            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "browser success signal"):
+                verify.test_results(log + "\n".join(set(verify.BROWSER_SIGNALS) - {missing}), discovery, ["csa_portal"])
+        self.assertEqual(verify.test_results(log + "\n".join(verify.BROWSER_SIGNALS), discovery, ["csa_portal"]), [case])
+
+    def test_database_capacity_evidence_is_required(self):
+        verify.require_db_shm("1B-blocks Avail\n536870912 134217728\n")
+        for data in ("", "wrong header\n536870912 134217728", "1B-blocks Avail\n536870912 134217727",
+                     "1B-blocks Avail\n67108864 67108864", "1B-blocks Avail\n536870912 536870913"):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                verify.require_db_shm(data)
+
+    def test_every_named_concurrency_case_and_runtime_contract_is_required(self):
+        verifier = verify.Verifier.__new__(verify.Verifier)
+        verifier.database = MagicMock(return_value="synthetic")
+        verifier.odoo = MagicMock()
+        verifier.check_installed = MagicMock()
+        verifier.shell = MagicMock()
+        result = dict(passed=True, independent_cursors=True, native_locks_not_mocked=True, framework_retrying=True)
+        cases = [{"case": name, "passed": True} for name in sorted(verify.CONCURRENCY_CASES)]
+        verifier.shell.return_value = "CSA_CONCURRENCY_JSON=" + json.dumps(dict(result, cases=cases))
+        verifier.concurrency()
+        for index in range(len(cases)):
+            verifier.shell.return_value = "CSA_CONCURRENCY_JSON=" + json.dumps(dict(result, cases=cases[:index] + cases[index+1:]))
+            with self.subTest(missing=cases[index]), self.assertRaisesRegex(ValueError, "coverage incomplete"):
+                verifier.concurrency()
+        verifier.shell.return_value = "CSA_CONCURRENCY_JSON=" + json.dumps(dict(result, framework_retrying=False, cases=cases))
+        with self.assertRaisesRegex(ValueError, "coverage incomplete"):
+            verifier.concurrency()
+
+
+class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.verifier = verify.Verifier.__new__(verify.Verifier)
+        self.verifier.start = MagicMock()
+        self.verifier.cleanup = MagicMock()
+        self.verifier.logs = Path("synthetic-logs")
+
+    def test_success_calls_cleanup_and_cleanup_error_is_not_accepted(self):
+        with self.verifier.stack():
+            pass
+        self.verifier.cleanup.assert_called_once_with()
+        self.verifier.cleanup.side_effect = RuntimeError("resources left")
+        with self.assertRaisesRegex(RuntimeError, "resources left"), self.verifier.stack():
+            pass
+
+    def test_failure_preserves_producer_error_even_when_cleanup_fails(self):
+        self.verifier.cleanup.side_effect = RuntimeError("resources left")
+        producer = subprocess.CalledProcessError(37, ["producer"])
+        with self.assertRaises(subprocess.CalledProcessError) as captured, self.verifier.stack():
+            raise producer
+        self.assertIs(captured.exception, producer)
+        self.verifier.cleanup.assert_called_once_with()
+
+    def test_failed_start_also_enters_cleanup(self):
+        self.verifier.start.side_effect = RuntimeError("partial start")
+        with self.assertRaisesRegex(RuntimeError, "partial start"), self.verifier.stack():
+            self.fail("must not verify a partially started stack")
+        self.verifier.cleanup.assert_called_once_with()
+
+    def test_teardown_queries_each_owned_resource_type_and_rejects_any_residue(self):
+        self.verifier.project = "current-owned-project"
+        self.verifier.run = MagicMock(side_effect=["leftover\n", "", ""])
+        with self.assertRaisesRegex(RuntimeError, "leftover"):
+            self.verifier.require_empty_project("teardown")
+        self.assertEqual(self.verifier.run.call_count, 3)
+        for record in self.verifier.run.call_args_list:
+            self.assertEqual(record.args[1][-2:], ["--filter", "label=com.docker.compose.project=current-owned-project"])
+
+
+class AddonBoundaryTests(unittest.TestCase):
+    def test_optional_portal_and_unknown_addon_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            addons = root / "addons"
+            for name in ORIGINAL_DEPENDENCIES:
+                (addons / name).mkdir(parents=True)
+            self.assertEqual(approved_modules(root), ORIGINAL_DEPENDENCIES)
+            (addons / "csa_portal").mkdir()
+            self.assertEqual(approved_modules(root)["csa_portal"], PORTAL_DEPENDENCIES)
+            (addons / "unapproved").mkdir()
+            with self.assertRaisesRegex(ValueError, "expected add-ons"):
+                approved_modules(root)
+
+    def test_manifest_dependency_drift_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = Path(tmp) / "csa_core"
+            for name in ("__init__.py", "__manifest__.py", "models/__init__.py", "security/ir.model.access.csv", "views/.gitkeep"):
+                target = module / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.touch()
+            (module / "__manifest__.py").write_text(repr({"depends": ["base", "portal"]}))
+            with self.assertRaisesRegex(ValueError, "exact dependencies"):
+                check_manifest(module, ["base"])

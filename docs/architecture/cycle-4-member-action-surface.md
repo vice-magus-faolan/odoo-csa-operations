@@ -1,5 +1,8 @@
 # Cycle 4 member-action security surface
 
+> Historical Cycle 4 evidence. For the current command, prerequisites and
+> resource lifecycle, see [development verification](../development.md).
+
 Engineering artifact for Odoo 19 Community; private Odoo-compatible six-addon repository, not an OCA conformity claim. Existing manifests/licenses/dependency graph are unchanged. No customer/farm policy is installed. H1–H6 remain human activation gates in ADR 0006. Preparation and read-only review precede this increment; independent exact-SHA Gilfoyle review and the existing c1ph3r assessment remain separate from builder tests.
 
 ## Narrow member HTTP boundary

@@ -1,51 +1,54 @@
-# Development and canonical verification
+# Verify a development checkout
 
-The current approved environment and exact start/stop/recovery contract are in
-[`operations/cycle-4-runtime.md`](operations/cycle-4-runtime.md). This is not a
-production deployment. Use the canonical verifier, not the legacy Compose project.
+`./scripts/verify.sh` runs the same disposable Odoo 19 Community checks as the
+repository's GitHub Actions workflow. No running Odoo server, farm data, local
+port mapping, or project-specific group is required.
 
-## Historical Cycle 1 resource identity (read-only)
+## Requirements
 
-`docker-compose.yml` limits PostgreSQL to 0.75 CPU / 768 MiB and Odoo to 1.5 CPU / 1 GiB. Plan for at least 2.25 CPU and 1.75 GiB of available Docker capacity, plus image-pull and volume overhead.
-
-PostgreSQL has no host port. Odoo binds only a Compose-resolved localhost port; inspect it with `docker compose port odoo 8069`. It is not reachable from the network without a separate operator action. The stack uses named `postgres-data` and `odoo-data` volumes. The source add-on mount is read-only.
-
-The Odoo process receives the remote worktree's project group as a supplementary group so it can read the bind-mounted add-ons without running as root. The default `ODOO_ADDONS_GID=1002` matches the designated host; if that group changes, set the value to `stat -c %g addons` before startup.
-
-The long-running Cycle 1 UI has a retired source mount. Healthy database-selector
-output does not prove current CSA addons. Do not restart, rebind, recreate or use
-it as candidate application evidence. Its retained data and volumes are protected.
-
-## Verification and retention
+- A clean commit in a full Git checkout. The populated upgrade fixture reads a
+  historical release from Git, so a source archive or shallow clone is not enough.
+- Linux x86-64, Bash, Python 3.12 or newer, and Docker with the Compose v2 plugin
+  (`docker compose up --wait` support). Use a development daemon you control,
+  not one hosting production workloads.
+- Capacity for approximately 3 GiB of container memory plus the Docker host and
+  build overhead. Image builds and dependency downloads need Internet access.
+  Odoo and PostgreSQL run on a private Compose network, with no published ports.
 
 ```bash
 ./scripts/verify.sh
-./scripts/verify_stack.sh
 ```
 
-Both commands now run the isolated full stage gate: fresh six/five installs/tests,
-actual named discovery, runtime/browser prerequisite, member read/action HTTP/
-browser checks, independent-cursor concurrency/retry/rollback, and genuine persisted
-baseline-to-candidate update. `verify_stack.sh` additionally checks the approved
-temporary 127.0.0.1:8089 application and stops it before returning. No deployment
-policy change or legacy service ownership is implied.
+The command checks the repository and verifier, runs the native test suite in a
+fresh six-add-on database and in a separate database without `csa_portal`, and
+requires the member browser tests to log their success markers. It upgrades a
+populated database from the pinned pre-portal source and compares the stored
+records, then runs the independent-transaction and rollback tests. The same
+Odoo test functions continue to enforce access and business invariants.
 
-Use new unique databases on every repeat; retained DB reuse rejects. Save the
-reported exact-SHA `artifacts/cycle4/<id>/report.json` and accompanying logs.
+Use `./scripts/verify.sh --static` for the offline Python checks and verifier
+unit tests; it makes no Docker calls and can run before you commit. CI also
+runs `pre-commit run --all-files` using the pinned OCA module and translation
+checks. On a narrow PR, `./scripts/verify.sh --pr-base FULL_BASE_SHA` selects
+changed add-ons and their dependents. Changes to shared infrastructure or
+unknown paths select all add-ons; documentation-only changes still run the
+static checks. CI additionally uses `--check-failure-cleanup` to exercise an
+intentional container failure in a separate disposable project and verify that
+it is recognized and the project's resources are gone.
 
-The cumulative contract/evidence and member-facing limitations are in
-[`architecture/cycle-4-cumulative-acceptance.md`](architecture/cycle-4-cumulative-acceptance.md).
-Canonical tests do not award independent review or approve real farm activation.
-All 49 mandatory IDs now appear in the committed cumulative mapping and report;
-missing cumulative evidence or an earlier-stage downgrade fails. Runtime success
-is distinct from `acceptance_passed=false` with exact-candidate external review
-gates pending. Consume native immutable Gilfoyle approval, not a verifier payload,
-before any downstream delivery.
+## Logs and cleanup
 
-## Teardown and recovery
+Each run prints its ID and keeps logs in `artifacts/verify/<project>/` outside
+Git. Diagnostic logs may contain generated fixture URLs; review those logs
+before sharing. The verifier removes only the containers, networks and named
+volumes belonging to its generated project on success or failure, and checks
+for leftovers. Build images and caches are managed by Docker. If cleanup fails
+or Docker is interrupted, check the printed project name and logs before any
+manual action. Never run global pruning or operate the legacy stack as recovery.
 
-The verifier stops only its new named test project, preserving databases, volumes,
-logs and stopped containers. Rerun either verifier to recover on fresh DBs after
-checking its stopped owner/path identity. No database/volume/branch deletion,
-destructive reset, orphan removal or legacy Compose command is routine recovery.
-If retained evidence exhausts capacity, request an operator retention decision.
+The [Cycle 4 runtime](operations/cycle-4-runtime.md) and
+[acceptance record](architecture/cycle-4-cumulative-acceptance.md) describe the
+historical delivery environment. The current verifier replaces that worktree's
+fixed paths, manual UI probe and approval/evidence packaging. It does not
+replace independent source review or authorize deployment, a farm pilot or
+activation of live member policies.

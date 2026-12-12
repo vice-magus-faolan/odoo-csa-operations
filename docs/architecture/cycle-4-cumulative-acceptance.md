@@ -1,5 +1,8 @@
 # Cycle 4 cumulative development acceptance
 
+> Historical Cycle 4 evidence. For the current command, prerequisites and
+> resource lifecycle, see [development verification](../development.md).
+
 ## Artifact and delivery boundary
 
 This is the cumulative optional member portal increment over published Cycle 3
