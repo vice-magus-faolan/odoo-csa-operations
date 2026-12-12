@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for Cycle 2 completion and reconciliation.
+Accepted for native completion and reconciliation.
 
 ## Decision
 
@@ -37,17 +37,26 @@ immutable history.
 
 ## Consequences
 
-The cycle remains conservative: it does not infer delivery from reservation,
-packing, dispatch, site receipt, batch membership, or an externally completed
-picking. No site inventory location, customer substitution, partial delivery,
-return, donation, loss, damage, credit, or payment policy is added.
+The workflow does not infer delivery from reservation, packing, dispatch,
+site receipt, batch membership, or an externally completed picking. No site inventory location, customer substitution, partial delivery,
+return, physical donation, loss, damage, credit, or payment policy is added.
 
 ## Recovery
 
-Before dispatch, replenish native stock and invoke the authorized reservation
-retry; the existing fulfillment, picking, batch, roster, reservation, and
-shortage records are re-observed rather than duplicated. If native state
-changes after dispatch or outside the authorized handoff flow, invoke the
-native-outcome reconciliation action and stop distribution completion. Do not
-edit custody events or entitlement state directly; a later return/remedy slice
-must append corrective evidence and use Odoo's return flow for done stock.
+For a partial or zero reservation before dispatch, replenish native stock and
+run the authorized reservation retry. It re-observes existing records; do not
+regenerate fulfillment. Record packing, dispatch, and site receipt in order
+before using the authorized member handoff.
+
+Correct a missed pickup only through the authorized correction while the
+picking is open, the distribution is in progress, and reservation is full.
+It restores site-received custody without moving stock or declaring delivery.
+An identical retry can return the same event if the current projection still
+agrees; conflicting evidence is refused.
+
+Use native-outcome reconciliation if a picking was completed or cancelled
+outside CSA. If stock or delivery is disputed, keep the evidence and leave
+closeout blocked until resolved. Escalate done-stock corrections to a separately
+approved native return or remedy that retains prior evidence and appends the
+correction. Do not edit custody, reservation, shortage, batch, roster, or
+entitlement evidence directly or reset lifecycle state to retry.

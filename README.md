@@ -6,10 +6,11 @@ The project models CSA-specific concepts—seasons, share plans, memberships, di
 
 ## Developer alpha
 
-Evaluate this source on Odoo 19 Community with synthetic data in a disposable
-PostgreSQL database. The alpha is not a production installation guide or a live
-farm pilot. The [project brief](docs/project-brief.md) describes the product
-vision; the modules and limits below describe what is available today.
+Production hosting is undecided; this developer alpha targets self-managed
+Odoo 19 Community for evaluation with synthetic data in a disposable PostgreSQL
+database. CSA Operations covers seasonal share enrollment, dated entitlements,
+and harvest-driven fulfillment grouped by pickup site. It is not a full
+farm-management ERP, a production installation guide, or a live farm pilot.
 
 ## Design rules
 

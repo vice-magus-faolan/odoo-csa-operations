@@ -21,7 +21,11 @@ whether or not the portal is installed. See the [module map](../../README.md#mod
 The adapter serves active authenticated portal users, not public or internal
 users. Before elevation it resolves the original user, exact partner and one
 server-configured company (`csa_portal.company_id`) authorized for that user.
-It checks that the membership, plan, season, distribution and sites agree.
+Changing that single parameter changes the scope for all members of this Odoo
+database, not just the current user. Exact-partner ownership and company
+authorization still apply to each request. The membership, plan, season,
+distribution and sites must agree. A drop site cannot change companies; create
+a distinct site for a different company rather than retargeting history.
 No company selection from the request, household or commercial-partner
 inheritance, bearer tokens or generic CSA model access is granted. The adapter
 uses scoped searches and returns only allowlisted scalar values. Foreign and
@@ -30,15 +34,16 @@ missing records get the same unavailable response.
 Reads display generated commitments, not all theoretical pickup dates. Draft
 commitments are tentative; cancelled and terminal records remain own history.
 Site display is name only. Pagination bounds what can be returned, not what is
-retained. Reads do not change CSA records. Personalized responses are not
-shared or cached. The [read surface](../architecture/cycle-4-readonly-surface.md)
-documents the projection and its limits.
+retained. The ownership and company filters and parent-coherence checks apply
+before pagination limits. Reads do not change CSA records. Controlled
+personalized responses are private and not cached.
 
 ### Separate local dates, policy and operational closure
 
-Only skip and donation intent are available. Configure a season IANA timezone
-explicitly and a policy for a dated distribution and its allowed plans through
-the authorized CSA manager model action. Store a separate UTC instant, to
+Only skip and donation intent are available. A CSA manager sets an explicit
+IANA timezone on the season and configures a policy for a dated distribution
+and its allowed plans through the authorized model action. The zone cannot
+change once a policy references it. Store a separate UTC instant, to
 seconds, for each enabled action and display its dated local cutoff with zone
 and offset. A distribution business date is not a cutoff. Do not infer timezones
 or recurring deadlines. Reject nonexistent local times and require an explicit
@@ -58,8 +63,10 @@ Lock evidence, cancellation, existing fulfillment or a prior disposition can
 close an otherwise timely request. A displayed button is not a reservation.
 Manager actions on legacy dates without a policy retain their existing pre-lock
 rules. On governed dates, new manager dispositions also follow the strict
-policy. Linked manager reversal is subject to its time and operational guards;
-there is no late staff override or member reversal endpoint.
+policy. Linked manager reversal is subject to its time and operational guards but
+does not require unused allowance. Retry eligible staff dispositions and
+reversals with the same evidence; conflicting retries are refused. There is
+no late staff override or member reversal endpoint.
 
 ### Preserve the decision and its effects
 
@@ -78,12 +85,16 @@ is not a decision; retry the identical request. If a response is lost, use the
 own receipt or an identical retry before assuming an outcome. Reversal does not
 rewrite or reapply the recorded decision.
 
-Use the shared season write gate for competing changes, with native transaction
-retry on serialization failure. This trades throughput within a season for
-consistent authorization, quota and lock decisions. A unique receipt alone
-cannot serialize eligibility; request-only locks cannot protect against staff
-or stock writers. Persist receipt and accepted effects atomically; no separate
-manual business commit. See the [action surface](../architecture/cycle-4-member-action-surface.md).
+The shared gate serializes competing writes across memberships within a season,
+including policy, lock, allocation and CSA fulfillment changes. This trades
+write throughput within a season for consistent authorization, allowance and
+closure decisions. A unique receipt alone cannot serialize eligibility;
+request-only locks cannot protect against staff or stock writers.
+
+Persist the receipt and accepted effects atomically. A controlled error rolls
+back the submission before returning; a serialization failure uses native
+whole-transaction retry, not a local retry or manual commit. Reinspect private
+ORM query and locking contracts when upgrading Odoo.
 
 ## Consequences
 
@@ -95,9 +106,4 @@ inferred. Skip means no makeup, credit or refund; donation intent is not physica
 donation, tax evidence or delivery. No site changes, delegation, notifications or
 member-driven financial or stock remedies are implied.
 
-The old Cycle 4 requirement-ID mapping was superseded by the portable verifier.
-For each native run it checks imported membership of the selected tests and that
-their identities match executions, with clean final native results and required
-browser markers. It does not certify requirement-to-test traceability. See
-[what a green check means](../development.md#what-a-green-check-means) for
-scope and the difference between PR-head and integrated-commit checks.
+See [what a green check means](../development.md#what-a-green-check-means).

@@ -49,10 +49,6 @@ or Docker is interrupted, check the printed project name and logs before any
 manual action. Never run global pruning or use the legacy Compose stack
 for verifier recovery.
 
-See the [Cycle 4 runtime notes](operations/cycle-4-runtime.md) and
-[acceptance record](architecture/cycle-4-cumulative-acceptance.md) for historical
-context, not current setup instructions.
-
 ## What a green check means
 
 Both CI jobs check the exact PR head so the results can be tied to the same

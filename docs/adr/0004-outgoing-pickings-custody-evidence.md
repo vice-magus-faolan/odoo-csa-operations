@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted for Cycle 2 reservation and custody increment.
+Accepted for native reservation and custody evidence.
 
 ## Decision
 
@@ -45,6 +45,6 @@ or immutable custody evidence.
 
 This deliberately does not create a Transit location or an internal stock
 location for a drop site. Native Odoo does not claim site-held on-hand stock in
-this increment. Add an internal site-transfer model only after an operator
-requires native site on-hand truth and a separate spike proves aggregate,
+this design. Add an internal site-transfer model only after an operator
+requires native site on-hand truth and a separate evaluation proves aggregate,
 lot-bearing transfers, partial reservation, returns, and reconciliation.
