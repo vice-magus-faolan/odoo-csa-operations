@@ -1,266 +1,103 @@
-# ADR 0006: Exact-member portal, explicit cutoffs and immutable request receipts
-
-Status: Accepted by Faolan for bounded Cycle 4 construction and synthetic-fixture acceptance, 2026-09-30. Not an approval of any farm's business policy, live configuration, deployment, security certification or customer outcome. The preparation builder must commit this accepted ADR as `docs/adr/0006-exact-member-portal-cutoffs.md` on the registered lane, before subsequent portal implementation. Changes to its authority, interfaces or safety rules return to Faolan; workers do not independently choose a different ownership or policy model.
-
-Contract task: t_7f5dfaa6. Repository identity: github.com/vice-magus-faolan/odoo-csa-operations. Baseline / expected old main: `840c5234064c6f815f67fc0eff71fd1cce1f854f`. Target: `refs/heads/main`. This coordination document is not a source checkout or an implementation.
-
-## 1. Outcome, evidence and delivery meaning
-
-Beneficiary: an authenticated CSA member can inspect only their own dated commitment and, when an explicitly approved and valid policy permits it, request a pre-lock skip or donation intent without compromising another member's privacy or farm preparation.
-
-Problem evidence: the accepted Cycle 1–3 artifact has dated entitlements and manager pre-lock dispositions but no csa_portal or wall-clock cutoff policy. Readiness identified a retired addon mount and a five-only verifier. The parent workflow packet demonstrates materially different public farm deadlines, quotas and donation practices; it does not establish Jimmy's policy. The technical packet inspected both installed Odoo 19 Community source and pinned public source. Its framework recommendations are source-derived, not executed application/concurrency tests.
-
-Already delivered and preserved: sale-line enrollment; dated entitlements; human-approved allocation; native demand/reservation/shortages; custody, authorized member handoff and reconciliation; manager-only loading/rosters; skip/donation intent, linked reversal and missed observation/correction; immutable lock/event evidence. Do not rebuild these.
-
-Cycle 4 adds only the optional member adapter, an explicit domain policy/receipt seam, supported serialization and verified installation/update/test discovery. Construction success means exact-artifact tests and independent native review at each graph stage. Cumulative local delivery is not publication, production deployment, live farm enablement, printer/operator acceptance or an observed customer outcome.
-
-Non-goals: makeup/reschedule; add-ons; member site changes; household delegation; site/date operator roles; notifications/outreach; physical donation; refunds/credits/accounting/payment/SNAP/assistance; stock returns/remedies, partial handoff/backorders; routing/Dispatch/scanning/MRP; production deployment. Member skip/intent neither declares delivery nor moves stock. `action_record_member_handoff()` remains the sole delivered boundary.
-
-## 2. Decision ownership, defaults and genuine human gates
-
-Accepted engineering decisions: exact partner ownership; trusted single-farm company scope; scalar projection with no portal CSA ACL; authenticated tokenless HTTP; explicit action-specific UTC instants with strict `<`; operational lock/fulfillment/cancellation precedence; immutable historical replay; no member reversal; no post-lock exception; no deadline reopening; optional portal; separate stage acceptance and canonical discovery.
-
-No business policy is supplied. Consequently all new/upgraded records have no member policy and member actions unavailable; no timezone is inferred from Jimmy, a user, a host or a browser. Implementation and acceptance may use conspicuously synthetic policies in isolated test databases. Passing those tests does not enable or approve a farm policy. Safe preparation/read-only construction and fixture-only action construction are not blocked by absent customer policy.
-
-Actual activation requires a later explicitly authorized configuration decision recording:
-
-- H1: farm/company, applicable season/share plans, IANA business zone, exact dated skip and donation-intent deadlines;
-- H2: whether skips are offered, positive lifetime-per-membership-season allowance and truthful terms; no makeup/credit promise;
-- H3: whether intent-only donation is useful, its positive allowance and wording explaining no physical donation/delivery/financial effect;
-- H4: explicit consent to this supported strict staff-and-member cutoff mode for governed dates; no pre-lock late staff exception is implemented;
-- H5: consent to no extension/reopening of an already enabled deadline in this increment;
-- H6: support wording, member-facing history expectations and retention treatment before real member data is collected.
-
-This ADR defines the conservative supported configuration shape, not answers to H1–H6. Different quota accounting, unlimited actions, site-specific deadline zones, late staff discretion, window extension or real-data retention automation are unresolved substantive alternatives, not implicit defaults. If a downstream acceptance request requires one, record the missing choice and use typed `needs_input`; do not add a silent exception or change this ADR. No purge/TTL or permanent IP logging is introduced. Existing evidence is preserved; synthetic test evidence/volumes are retained under the isolated-test contract.
-
-Manager compatibility is explicit: on legacy/no-policy dates, existing manager draft/open pre-lock behavior and linked recovery remain unchanged. On dates deliberately opting into a valid policy, both new member and new manager skip/intent/reversal effects use its strict clock boundary, enabled action and allowance. Missing/invalid fields of an existing governed policy deny new effects; absence of a policy is not a member fallback. Historical replay is not a late exception. Opting a real date into this stricter manager contract needs H4, not merely an installed adapter. No new exception endpoint, backdating, reset/unlock or sudo manager shortcut exists.
-
-## 3. Six-module boundaries and stage allocation
-
-The exact direct dependency lists, including order, are:
-
-| Module | Direct dependencies | Responsibility |
-| --- | --- | --- |
-| csa_core | [base] | Stable domain, unchanged optionality |
-| csa_distribution | [csa_core] | Calendar/entitlement policy, receipts, serialization and private member seam |
-| csa_sale | [csa_distribution, sale] | Existing sale-line enrollment; participate in protected generation/identity hooks |
-| csa_allocation | [csa_core, csa_distribution, product] | Existing approved allocation and eligibility hooks |
-| csa_stock | [csa_core, csa_distribution, csa_allocation, stock, stock_picking_batch] | Native execution and fulfillment-presence/serialization hooks |
-| csa_portal | [csa_distribution, portal] | Controllers, scalar projection, native portal navigation/templates |
-
-No original module depends on csa_portal, portal, website_sale or payment. No seventh repository addon, undeclared cross-addon import, mandatory stock dependency in distribution/portal, or mandatory portal dependency in stock APIs. Domain methods must work without the adapter; an absent stock module uses the existing no-fulfillment hook, not an import or phantom stock model. An installed stock module checks fulfillment in a narrow authorized environment, never a portal-ACL-filtered view that could hide it.
-
-Preparation owns ADR commit, six-boundary checks, a truthful scaffold, runtime and verifier. Read-only stage owns only navigation/GET projections and their tests; it must not introduce action routes or enable domain policy. Action stage owns domain policy/receipt/gate schema, both sides of every competing writer, forms and action tests. Cumulative stage integrates security findings and reruns all applicable proofs. A later stage extends the accepted ADR without changing its decisions; it does not pretend an earlier stage implemented later functionality.
-
-Scaffold: version 19.0.1.0.0, license LGPL-3 (match the inspected Odoo addons), author CSA Operations, installable true, exact dependencies above; real __init__/models/controllers structure and the checker-required header-only ACL file. Do not load empty ACL CSV data or import nonexistent implementations. No business route/action, token mixin, grants, fake member data or imaginary action test. Include a discovered/executed scaffold installation/optionality test.
-
-## 4. Exact authorization and trusted company
-
-All CSA lists, counts, membership/entitlement detail, calendar, history, receipt lookup and POST require:
-
-1. A current authenticated non-public Odoo user; capture original UID and that user's exact partner before elevation. The member adapter serves portal users; staff use authorized backend services, not this adapter to impersonate a member.
-2. A single trusted company configured server-side as `csa_portal.company_id` (positive existing company ID). It must be in the original user's configured company authorization. Absent, invalid, ambiguous or unauthorized farm scope yields unavailable/no CSA data. No multi-farm query selector in this increment.
-3. Membership.partner_id equals the captured user.partner_id. Equality only: not commercial partner, parent/child, email, payer, host, pickup proxy or household association. Several exact-owned memberships are allowed.
-4. Membership, share plan, season, distribution and effective site have coherent company/season relationships in that trusted company. Shared partner.company_id is not farm authority.
-
-Never derive authority from request/context `company_id`, `allowed_company_ids`, partner, UID, sudo, timezone, domain or capability flags. Rebuild a minimal server-owned context; privileged env.company/companies or with_company is not authorization. Check original user authorization before elevation and revalidate complete scoped identity after acquiring the action gate.
-
-Chosen ACL model: no public/portal read/create/write/unlink ACL on CSA domain, policy, receipt, event, stock, roster, audit or wizard models. Existing staff ACL/rules stay intact; no CSA User/Manager/Inventory User group implication for portal. Generic RPC/search/read/export/read_group/image/related traversal is denied. Private helpers are non-RPC; their privacy is not a substitute for explicit checks.
-
-Because the member has no CSA model ACL, a tightly constrained sudo SEARCH is part of ownership evaluation: fixed exact-partner + trusted-company predicates plus an optional already validated target ID. It is not an arbitrary elevated browse/read. Following scoped lookup, prove related identities before any elevated effect. Private domain writers receive service-owned values; the member controller never sudo-calls public manager methods. Keep original UID (no with_user(SUPERUSER_ID)), fix actor/reason/clock inside the seam, and return only allowlisted scalars. Never send elevated recordsets to QWeb or RPC. Do not change existing company rules to global rules as a shortcut.
-
-Authenticated foreign/nonexistent target and receipt IDs have the same generic 404 content/status, without existence, date/site/deadline/reason/manager exception details. Malformed IDs are rejected before lookup. Unauthorized/security failures do not create an event or receipt linked to a supplied foreign entitlement.
-
-## 5. Read projection, pagination and escaping
-
-Normative allowlist (logical output keys; no arbitrary field-selector API):
-
-- Membership: `reference`, `state`, `start_date`, `season_name`, `season_date_start`, `season_date_end`, `share_plan_name`, `default_site_name`.
-- Owned dated entitlement: `reference`, `distribution_date`, `distribution_state`, `membership_state`, `season_name`, `share_plan_name`, `effective_site_name`, `entitlement_state`, `outcome_label`, `action_availability`, and when an implemented valid policy exists `policy_revision`, `skip_cutoff_display`, `donation_intent_cutoff_display`, `business_tz`.
-- Own request receipt: `receipt_reference`, `action`, `outcome`, `denial_code`, `decision_at_display`, `distribution_date`, `effective_site_name`, `cutoff_display`, `business_tz`, `historical`, `reversed`. Actor IDs/contact, raw payload/hash and internal observed-state evidence are not exposed.
-
-References may contain the owned record's local ID in a fixed URL/display reference; IDs are locators, not secrets or capabilities. Receipt reference is server-generated UUIDv4, never bearer authorization. Receipt lookup also requires original receipt actor/partner plus current exact ownership/company; a transferred membership does not reveal a previous user's receipt.
-
-No raw partner/address/host, order/sale line, financial/assistance data, peer identity/count/roster, manager note/identity, native lot/move/picking/custody internals, tokens, chatter or attachments. This increment displays effective site NAME only. Baseline pickup windows/instructions/timezone fields are absent; no new address publication or appointment data is invented. When missing, state that pickup details are unavailable/contact the farm through existing portal guidance; do not construct a private host directory or invent a support contact.
-
-Show generated commitments, not all season dates as guaranteed pickups. Draft dates are visibly tentative and not actionable. Cancelled/completed membership and cancelled distribution remain visible only to their owner as read-only history; retained skip/intent does not imply an active pickup. Delivered requires existing authorized handoff truth; donation intent never labels a share physically donated. Existing stock-derived missed observation may be projected as a truthful outcome label via an optional stock domain hook without exposing its evidence/notes; absent stock, do not fabricate it.
-
-Page size is fixed at 20 for membership/upcoming/history lists. Page is a positive integer, maximum 1000; reject malformed/negative/excessive input. Filters are only `upcoming` or `history`; server-selected order is date/id ascending for upcoming, descending for history. Membership order is start_date/id descending. Detail/count/pager/filter share the exact ownership/company predicate. Bounded search/count windows are 20,000 owned records per list; label counts as window counts and explicitly indicate an additional-history boundary rather than imply a false global total. No user field/domain/order string, raw download/report or previous/next bearer pager. Full historical records are retained; this technical paging bound is not a retention policy. Tests cover empty pages, duplicate dates, several owned memberships, cancellation and ownership/company changes.
-
-Use native CustomerPortal value hooks and `portal.portal_my_home`, `portal.portal_docs_entry`, `portal.portal_breadcrumbs`, `portal.portal_layout`; no broad sale/account/controller overrides. Any overridden routed method is redecorated. Do not use token/chatter helpers `_document_check_access`, `get_records_pager` or `_get_page_view_values` for CSA authorization/pagination. A CSA count is rendered from the same projection; no new JSON-RPC count/mutation endpoint is needed.
-
-Plain scalar strings use escaping QWeb t-out, fixed safe URLs/attributes; no raw/Markup/innerHTML rendering of data. Personalized CSA pages, denial/receipt responses and controlled redirects use `Cache-Control: private, no-store`; no owner-data t-cache/shared response cache. Assets contain no personalized data. GET may perform framework session/auth writes but creates/changes no CSA domain/policy/receipt/event/gate/token/stock records. readonly routing alone is not that invariant.
-
-## 6. Route and request contract
-
-New CSA routes use type=http, auth=user and csrf=True, with explicit methods:
-
-| Route | Methods | readonly | Stage |
-| --- | --- | --- | --- |
-| /my/csa and /my/csa/page/<int:page> | GET | True | Read-only |
-| /my/csa/memberships/<int:membership_id> | GET | True | Read-only |
-| /my/csa/entitlements/<int:entitlement_id> | GET | True | Read-only |
-| /my/csa/receipts/<string:receipt_reference> | GET | True | Actions |
-| /my/csa/entitlements/<int:entitlement_id>/disposition | POST | False | Actions |
-
-HEAD/OPTIONS, if handled by the framework, have no business effect; GET/HEAD/OPTIONS never submit a disposition. No public/token/CORS wildcard/JSON mutation route, access-token fallback, CSRF disablement or token generation. Existing native login redirect is allowed for unauthenticated requests; tests disable redirect following when proving authentication denial.
-
-POST is a normal session form. Exact body allowlist: csrf_token, request_id, action, policy_revision. Action is `skip` or `donation_intent`; reason is server-fixed `member_request` and note empty. Reject unknown/duplicated fields, arbitrary JSON/form shapes, malformed UUID or revision and any actor/state/time/company/reason/payload injection with 400 and no business effect. UUID request IDs must be canonical lowercase UUIDv4 with valid version/variant; do not silently repair/trim a malformed supplied identifier. Revision is a positive decimal integer. Form confirmation shows dated target/site, currently read policy revision/deadline and honest terms. GET may generate an unpersisted random request ID for the form; it does not reserve eligibility.
-
-Private domain member API: `_submit_member_disposition(entitlement_id, action, request_id, policy_revision)` on csa.entitlement; resolve original user/partner/trusted company internally, never accept actor or a trusted-context flag. `_get_member_receipt(receipt_reference)` applies the same authority. Read projection is `_member_portal_projection(...)` using fixed list/detail modes and normalized page/filter, not arbitrary fields/domains. Builders may factor private helpers but retain these interfaces and authority.
-
-New acceptance and exact historical replay return a 303 to the own receipt. Legitimate own denial commits an immutable receipt by normal framework request completion, then 303 to its safe result page. Invalid/security input has no domain-linked receipt. Same-key conflicting payload returns controlled 409; transient lock contention returns 409 busy with no success/denial receipt and same-request retry guidance. No raw internal exception details. Do not manually commit a denial and then raise; do not persist half an accepted effect. CSRF failures have no CSA effect regardless of framework status text.
-
-## 7. Domain policy and schema shape (new, not baseline fields)
-
-The domain schema is introduced in the action stage under csa_distribution. No policy from the project brief or fixture is silently installed for customers.
-
-Protected additions:
-
-- Extend csa.season with nullable `member_business_tz` and server-only integer `member_gate_revision` default 0. No automatic timezone. Explicit manager configuration validates IANA timezone. Once a policy exists for the season, zone is immutable in this increment; use a new season or return a substantive correction to Faolan, not reinterpret existing deadlines.
-- Extend csa.membership with server-only integer `member_gate_revision` default 0.
-- Extend csa.distribution with server-only integer `member_gate_revision` default 0 and nullable `member_policy_id` pointing to the latest immutable policy row. Both belong to the domain, independent of portal installation.
-- `csa.member.action.policy`: `company_id`, `distribution_id`, `season_id`; monotonically positive `revision` per distribution; explicit sorted `allowed_share_plan_ids` in that season; season `business_tz` snapshot; `skip_enabled`, `donation_intent_enabled` default false; `skip_cutoff_utc`, `donation_intent_cutoff_utc` in UTC seconds; positive `skip_limit`, `donation_intent_limit` lifetime membership-season allowances when enabled; `manager_cutoff_mode` supported value `strict` only; bounded plain-text `terms_version`, `approval_reference`; `approved_by_id`, `approved_at_utc` from the original authorized manager and UTC clock. UNIQUE(distribution_id, revision). No mutable active flag: the protected distribution pointer selects latest; every prior revision remains immutable.
-- `csa.member.request.receipt`: immutable server UUIDv4 `receipt_reference`; `actor_user_id`, `actor_partner_id`, `company_id`, `membership_id`, `distribution_id`, `entitlement_id`; `request_id`, `action`, `submitted_policy_revision`, nullable `policy_id` and `observed_policy_revision`; `semantic_payload_hash`; `outcome` accepted/denied and bounded `denial_code`; `decision_at_utc`; `observed_membership_state`, `observed_distribution_state`, `observed_entitlement_state`, `observed_member_locked_by_id`, `observed_member_locked_at`, `observed_has_fulfillment`; `policy_enabled`, `policy_limit`, `cutoff_utc`, `business_tz`, `cutoff_local_display`, `cutoff_offset_minutes`; fixed `reason_code=member_request`, `channel=member_portal`; `predecessor_state`, `result_state`; nullable `operator_event_id`. Missing-policy snapshot values are explicitly absent, never fictional defaults. UNIQUE(actor_user_id, actor_partner_id, company_id, request_id) and UNIQUE(receipt_reference). These are readonly append-only evidence, not a general writable request queue.
-- Extend csa.entitlement.operator.event with optional immutable `member_policy_id`, `member_cutoff_utc`, `member_business_tz`, `member_cutoff_local_display`, `member_cutoff_offset_minutes`, `actor_partner_id` and `channel` (legacy default backend). Existing operation keys, payload hashes, recorded actors/times and reversal links are preserved byte-for-byte. Accepted member effect creates an ordinary skip_accepted/donation_intent_accepted operator event through a private authorized factory and links the new receipt; backend governed effects capture their real backend actor/channel/policy too. No historical fictional member receipt backfill.
-
-Protected fields deny generic create/write/context-default/copy paths; immutable policy/receipt rows deny generic create/write/unlink even under ordinary sudo. Their private factories accept only a verified server-owned envelope; public manager policy configuration validates current original authority/company BEFORE private writes. Expose one explicit manager action `action_configure_member_policy(distribution_id, values)` whose values are the exact policy field allowlist, not arbitrary ORM create commands, actor/clock/gate/pointer overrides or a context capability. Staff read rules remain company-scoped. Private methods do not expose records to member RPC.
-
-Receipt `denial_code` allowlist: `policy_unavailable`, `policy_stale`, `action_disabled`, `quota_exhausted`, `cutoff_reached`, `operationally_closed`, `conflicting_disposition`. Accepted receipts have no denial code. A new owned request conflicting with an effective or reversed disposition is a denied receipt; same request identity/different payload uses `receipt_payload_conflict` for controlled HTTP 409 without replacing the original receipt. `busy` is transient HTTP 409 contention without a business receipt. Policy/time failures are not free-text manager exceptions. Limits, cutoff and enabled-state validation details remain internal; members receive only their own safe dated denial projection. No approved_by/approved_at/policy identity/revision is caller-supplied to the manager configuration action: the private factory derives them. The configurable values allowlist is allowed_share_plan_ids (a list of positive IDs, not ORM command tuples), skip_enabled, donation_intent_enabled, skip_cutoff_utc, donation_intent_cutoff_utc, skip_limit, donation_intent_limit, manager_cutoff_mode, terms_version (at most 80 plain-text characters) and approval_reference (at most 200 plain-text characters, no credentials or member narratives); immutable company/season/zone identities are derived from validated parents.
-
-Both action allowances count all historical accepted corresponding operator events for this membership-season, including pre-existing backend events, independent of request ID and reversal status. Reversal does not restore allowance in this conservative supported slice. Replays/denials do not consume it. Zero/missing/negative allowance never means unlimited; an enabled action requires a positive value and explicit terms approving this accounting. Different/unlimited/refundable quota semantics require human input, not a guessed implementation. The membership gate serializes same-member requests across dates. Quota and policy validity are proved without portal access filtering.
-
-## 8. Time authority, DST, equality and policy revisions
-
-Store explicit per-action UTC timestamps with seconds precision in Odoo's UTC-naive datetime representation. A distribution_date remains a BUSINESS DATE, never a timezone-shifted midnight deadline. The season's validated IANA business timezone governs all action display/conversion for this slice; site/user/browser/context timezone cannot change eligibility. No recurring deadline generator, elapsed-hour rule or ambiguous 'midnight/48 hours' interpretation is built.
-
-Administrative local input must round-trip through UTC: nonexistent DST gap rejects; ambiguous fold rejects until an explicit offset/fold is supplied and validated. A supplied explicit UTC instant must agree with the selected local time/offset/zone. Keep normalized UTC plus local string/zone/offset evidence. Display full dated local cutoff with IANA zone and UTC offset; no vague relative-only deadline. If a season needs site-specific zones, actions remain disabled until that contract is approved.
-
-Decision UTC is sampled inside the guarded transaction after locks/current-state validation, immediately before the decision, from an explicitly UTC clock; truncate consistently to seconds, never round toward grace. Require `decision_utc < cutoff_utc`. Equality and after deny; browser click/request-start/server queue time is not acceptance time. Retry re-samples time. Do not use transaction-start SQL now(), local-naive Datetime.now without UTC normalization, user timezone or a test clock supplied through public context. Deterministic clock injection is a private test seam. Preparation/cumulative evidence records candidate clock identity/synchronization checks; observed UTC agreement alone is not a synchronization guarantee.
-
-A new policy is an immutable revision and invalidates stale confirmations, even when a change seems beneficial. Exact historical replay uses its original snapshot, not current policy. Enabled policies may only be configured before member lock and before ANY fulfillment for that distribution. Configuration initially may enable an action with a future explicit deadline; thereafter it may disable, shorten or narrow allowed plans/allowances, but never extend an enabled prior deadline, reopen a formerly closed window, increase allowance for that dated policy or erase prior evidence. Earlier revisions are inspected, not just the latest disabled row. No policy edit after lock/fulfillment; cancellation also closes actions. A newly generated future distribution may receive its own approved policy. If desired policy changes conflict, deny/escalate rather than revise history.
-
-Missing policy, unknown revision, invalid timezone, missing cutoff, disabled action, absent plan, absent terms/approval reference, unsupported manager mode or exhausted allowance makes NEW member effects unavailable. Policy validation is repeated server-side; a visible enabled button is advisory only.
-
-## 9. Operational precedence and manager/native stock invariants
-
-A new member action additionally requires active membership, active season, allowed share plan, open distribution, scheduled/ready entitlement, no member lock/evidence and no stock fulfillment. Any inconsistent parent/lock pair fails closed. member_locked, operations_frozen, in_progress, completed and cancelled deny regardless of a later deadline. No post-lock exception, no ready/delivered state written by a member service, no membership-date/site change and no retargeting to a later date.
-
-Legacy manager services remain manager-authorized. Stock operations still require CSA Manager AND native Inventory User, native access checks and existing custody/reservation/lot validation. Generic domain APIs and a forged context never acquire those powers. Member seam may reuse a guarded PRIVATE event/state factory, not elevated public manager APIs. Both authority and identity are checked before event/effect creation.
-
-Skip/intent changes eligibility for ordinary member fulfillment only. It never creates/validates/cancels native pickings, moves, lines, quants, lots, batches, custody, money or delivery evidence. Already approved allocation remains immutable; existing fulfillment generation recomputes guarded eligible entitlement demand as before. This cycle does not regenerate allocation lines or donate excluded produce. No fulfillment-existence blind spot when stock is installed. Physical donation, shortages caused by preparation changes and financial remedies remain separate later work.
-
-Retain manager roster privacy, PII-free loading summaries, native batch report, reversal links and missed corrections. New governed manager skip/intent/reversal obey strict clock/quota rules; no-policy manager tests remain unchanged. Reversal is a backend linked operation before clock/lock/fulfillment, preserving original request/event; the member has no withdrawal/reversal/cancel-membership endpoint. Native done/cancelled outside handoff stays needs_reconciliation, never portal repair. Direct action_mark_delivered continues to deny.
-
-## 10. Immutable identity, replay, denials and recovery
-
-Request ID is client transport input, not authority. Scope its unique key by original UID + partner + trusted company. Semantic hash contains entitlement/membership/distribution identity, allowlisted action, submitted policy revision and fixed reason; it excludes current distribution state, decision time and mutable current policy. Same scoped request ID with different semantic payload conflicts. Reuse of an ID for another currently owned target conflicts as well; foreign targets still take generic security denial before disclosing receipt existence.
-
-Exact retry re-proves CURRENT identity/ownership/company and original receipt actor scope, then returns the original accepted OR denied receipt without a new effect, new event, quota charge or gate revision. This holds after deadline, lock or cancellation. UI explicitly labels historical acceptance and current cancellation/reversal; it does not pretend the date is actionable. An accepted event subsequently reversed is still historical success plus reversal, never reapplication. No member reapply after any reversed accepted skip/intent on that entitlement, even with a new request ID. A fresh differing action against any active skip/intent conflicts. Legacy backend receipts are not fabricated from state-derived event keys.
-
-If a transaction rolled back, there is no success receipt. Preserve the request ID and retry from current eligibility, possibly now late. A lost response means unknown until authenticated receipt lookup/retry, not success assumed from a click. Two identical attempts have one accepted effect; a loser may return busy and, when retried, the same original receipt. Parallel conflicting skip/intent cannot produce two effective dispositions.
-
-Accepted receipt + operator event + disposition + protected gate writes are atomic under framework commit/rollback. Authorized OWN business denial writes an immutable minimized receipt through normal successful request completion, without changing business state or native execution; internal serialization gate revisions may advance as documented below. Do not raise after saving evidence and assume it survived rollback. Security/malformed/CSRF/foreign failures create no target-linked business evidence; minimized separate logs contain only actor/correlation/generic category, no foreign names/notes, payload dump or permanent IP history. Conflicting IDs/busy outcomes do not overwrite the original receipt.
-
-Recovery: read the original own receipt and current projection; retry exact identity when result is unknown; get a new confirmation/request ID for a previously denied now-valid policy only while eligible. Ask staff through existing guidance for withdrawal or correction. Staff use only existing authorized linked pre-lock recovery; immutable histories/keys are never deleted, overwritten or reset. After clock/lock/fulfillment, refuse new disposition/reversal and preserve facts. Native disputes remain reconciled/blocked via existing services for separately approved remedies. No cron, email, approval queue or background stock process is implicit.
-
-## 11. Concurrency: shared domain write gates, not locks alone
-
-Selected mechanism: native private ORM lock_for_update, private ORM gate writes/flush, framework transaction ownership, explicit no-effect busy handling. No business direct SQL, manual commit/rollback, monkey patch, spin/sleep or partial lock success. lock_for_update uses a nonblocking/SKIP LOCKED mechanism; native LockError is not automatically retried like serialization failure. Treat LockError as controlled 409 busy (no receipt/effect), preserve request ID, and retry only as a new complete request. Let supported serialization/deadlock ConcurrencyError handling retry the WHOLE framework request, with fresh authorization/clock checks. Exhaustion is transient failure, never acceptance.
-
-Conservative ordering: season rows ascending ID, membership rows ascending ID where the path needs them, distribution rows ascending ID, entitlement rows ascending ID. The season gate intentionally serializes this small increment across dates and protects season-wide policy/identity/quota observations. A distribution-only operation never acquires membership rows later; paths needing memberships precompute then lock them in order. Revalidate row existence/parent sets after gates; drift or incomplete lock sets abort without partial success. Reject generic season/plan/distribution identity reparenting once referenced policy/entitlement evidence would become incoherent. Protect relevant membership partner/share-plan/start/site writes through these hooks; do not move historical receipt ownership to fix visibility.
-
-After original scoped authorization, acquire gates, ORM-update/flush the applicable shared revision rows BEFORE deriving a new decision from child state, invalidate relevant cached fields, revalidate ownership/parents/policy/fulfillment/quota and sample UTC. REPEATABLE READ cache invalidation does not refresh its snapshot. A competing committed change to a shared gate forces stale transactions into framework snapshot-conflict retry instead of freezing old entitlement truth. Denied legitimate new decisions may advance only these private concurrency revisions and append their own receipt; GET/security failures/historical replay do neither. Every accepted change and every competing domain writer uses the same boundary even if portal is absent.
-
-Required writer inventory (trace definitions AND callers; document actual coverage):
-
-- member submission; governed/no-policy manager skip/intent/reversal;
-- member lock and distribution transitions/cancellation;
-- membership cancellation, relevant identity/default-site/start/share-plan/ownership changes;
-- season zone and immutable policy configuration;
-- membership/entitlement generation including sale confirmation paths;
-- entitlement ready/site override eligibility changes;
-- allocation propose/approve eligible-count observations and fulfillment-generation eligibility;
-- stock adapter fulfillment generation and state-affecting CSA hooks that compete with eligibility.
-
-No broad native stock API override: stock generation first joins the domain boundary, preserves native manager+Inventory authority, then executes the existing workflow. Later native picking/custody changes already have fulfillment evidence closing member mutation. All applicable domain rows are touched consistently; a unique receipt/event constraint alone does not serialize eligibility. Do not query through a transaction aborted by IntegrityError to recover a duplicate. Let the shared gate/whole-request retry or a truthful conflict handle it.
-
-If any competing writer cannot be brought under the supported boundary, member mutation remains disabled and the action card blocks with concrete evidence. Do not claim sequential tests or a monkey-patched lock establish concurrency.
-
-## 12. Separate acceptance stages and canonical discovery
-
-The companion `cycle-4-acceptance-contract.json` enumerates requirement IDs and expected evidence. Requirements are NOT tests executed by this synthesis. Builders create actual named tests and a checked-in requirement-to-module/class/method/phase mapping. Canonical verification validates that every stage-applicable required case is imported, selected AND actually executed; textual/AST inventory alone is not proof. Fail zero discovery, missing names, required skips, browser success without signal, failures/errors or an unmapped mandatory requirement. Maintain standard tags, explicit module selectors and post_install coverage; a focused run alone does not satisfy delivery policy.
-
-Canonical mapping path is `scripts/cycle4_verification_contract.json`, introduced by preparation and extended serially. Format: schema_version=1; stage is one of preparation/readonly/actions/cumulative; baseline is this full SHA; requirements is a list of {requirement_id, checks}. Each check has kind=odoo_test/browser_test/isolated_harness/command, a stable id, and its expected evidence output name; Odoo/browser checks additionally declare the ACTUAL module/class/method and install phase. Requirements may map to several checks, and one executed check may cover several requirements with explicit assertions. Do not invent candidate test symbols in advance: builders populate these from implemented/imported tests, canonical execution cross-checks their named results, and the reviewer verifies that mapping against actual assertions. All first-stage and inherited requirements must be represented. Non-Odoo command/harness evidence includes exact argv/exit status and real artifact/log readback; it cannot be counted as an Odoo method. The committed stage advances only with the corresponding implementation; canonical default cannot accept a caller-selected earlier stage or a five-only override as full delivery proof. Runtime report separately enumerates imported, selected, executed, passed, failed, errored and skipped identities/counts and mapped requirement outcomes. Zero required browser/harness/HTTP execution fails once those requirements apply, even with a green global aggregate.
-
-Stage A — preparation/scaffold (t_78e8666f): commit ADR/scaffold; explicit six dependency/structure allowlist; fresh six installation/scaffold case plus original five regression and separate no-portal five installation; isolated source/runtime/browser preflight; true baseline-to-scaffold update preserving fixtures; canonical safe defaults. No portal-read/action/browser-business claims. Native exact-SHA Gilfoyle review precedes next stage.
-
-Stage B — read-only (t_9836eec5): all Stage A proofs plus real non-admin HttpCase reads, security/escaping/cache/pagination/domain-delta cases and named executed browser DOM/navigation smoke. Cancelled/completed history, changed owner/revoked login and all list/detail/count paths scoped. No disposition/receipt submission route or action test claimed. Fresh six + five optionality + baseline-to-candidate update. Exact-SHA Gilfoyle review.
-
-Stage C — actions (t_5d844064): all Stage B plus exact before/equality/after/DST/policy/operational guards; POST/CSRF/injection/private-RPC/CRUD/default/copy protection; immutable audit/denial/retry/reversal behavior; unchanged native execution; manager legacy/strict governed behavior; named executed browser confirmation/receipt/denial flow; independent real-transaction concurrency harness; fresh/update cumulative proof. Synthetic enablement ONLY, all real customer policies still absent/disabled. Exact-SHA Gilfoyle review before the existing security child.
-
-Stage D — cumulative (t_d9620bda following c1ph3r security t_039db1dc): address independently evidenced security findings, run all applicable cases at the exact final candidate, preserve original five/native handoff/completion tests, independently inspect true upgrade fixtures and source/runtime manifests, then native cumulative Gilfoyle exact-SHA approval. Faolan's existing local-delivery task owns target advancement/reconciliation. Publication retains its separate new exact-SHA human authorization latch; deployment remains excluded.
-
-Baseline inventory has 45 test methods in original five modules (historically reviewed, not rerun here). Preserve named baseline coverage or justify a deliberate reviewed equivalent; report real counts from the candidate, not '45 plus files added'. Load tests via tests/__init__, correct install phases/tags. HTTP/browser cases retain standard with post_install and csa_portal/csa_portal_http/csa_portal_browser tags as applicable; canonical entrypoint explicitly runs the required phases. If using tours, verify installed web_tour/test asset availability and the installed modern registry tour API; browser_js DOM coverage is sufficient without a tour dependency.
-
-Minimum HTTP tests explicitly send method POST even for empty forms, disable redirect following for auth/status assertions, and cover public/non-admin/other member/commercial relatives/same email/other company/foreign and nonexistent ID, token-only, wrong method, missing/wrong-session CSRF, JSON/extra/duplicate fields, context/company/clock/actor spoof, generic CRUD/RPC/private methods, no GET effect, escaping and no-store headers. Verify original caller has no CSA/internal/Inventory group. Framework technical session writes are counted separately from prohibited business/token writes.
-
-Minimum browser proof executes actual Chrome/websocket-client cases under that non-admin identity: navigation to own generated dates and bounded history, hostile text DOM escaping, no peer links/data, no action in read-only stage; later dated confirm/POST/receipt/replay/late denial. Named success signal, errors and skips are preserved. Native HttpCase credential patches are test-session evidence, not production password/MFA verification. Chrome absent or skipped required cases is a blocker.
-
-Concurrency proof uses separate disposable database and genuinely independent PostgreSQL cursors/HTTP sessions, explicit barriers and stale REPEATABLE READ snapshots. Ordinary simultaneous HttpCase calls sharing its test cursor are insufficient. Exercise both request-first/lock-first; cancel/ownership/policy/fulfillment first; generation/eligible-count competition; same-member quota across different dates; duplicate/conflicting requests; native busy and framework serialization retry/exhaustion; clock advancing through cutoff during retry; transaction failure rolling back receipt/event/disposition. Show request-first included in later lock/eligibility snapshot, loser never partial, and logs/committed record counts. Test-only fixture cursor commits may persist synthetic data; business services never do.
-
-## 13. Runtime, verifier and retained-volume contract
-
-Only the existing registered sequential lane is authorized:
-
-- Worktree: /srv/projects/kanban-worktrees/odoo-csa-operations/t_78e8666f-cycle-4-member-portal
-- Branch: feature/t_78e8666f-cycle-4-member-portal
-- Base: 840c5234064c6f815f67fc0eff71fd1cce1f854f
-- New isolated project: odoo-csa-c4-78e8666f
-- Proposed host binding: 127.0.0.1:8089, MUST recheck immediately before provision; proposal is not a reservation. Never seize occupied 8069/8079 or rebind legacy service.
-- Supplementary group/readability contract: GID 1002 as lane handoff; verify actual container user readability rather than assume.
-
-Use the literal required wrapper for every remote command:
-
-    python3 /home/molty/.hermes/scripts/kanban_remote_exec.py --policy /home/molty/.hermes/kanban/delivery-policy.json --board odoo-csa-operations -- ...
-
-Compound shell commands use `-- sh -lc ...`. No profile/backend/policy changes. Canonical /srv/projects/odoo-csa-operations is read-only to builders. Verify hostname/top-level/registered branch/full SHA/clean tracked+untracked state/parent exact approval/no competing writer before writes/review. This synthesis authorizes no Git/runtime change.
-
-Every Compose call carries consistent explicit project, project-directory, compose files, source and image; an isolated up followed by a default legacy exec/run is forbidden. Prep adds safe defaults INSIDE ./scripts/verify.sh so delivery policy's existing invocation cannot silently use fixed `name: odoo-csa-cycle1`, a retained DB or wrong mount. Do not mutate delivery policy or require callers to remember a safety environment variable. Canonical full mode requires all six when present; explicit five-only installation/verification is separate and cannot masquerade as full delivery coverage. Unknown addons/dependencies reject.
-
-Runtime evidence records: exact source SHA/branch and frozen writer; project/service/container IDs and Compose labels; image IDs/digests and Odoo package/source hashes; explicit addon bind source equals reviewed addons and is read-only; path exists and container user can read it; separately named newly project-scoped volumes with no external/shared legacy volumes; listener/interface/port; resource caps and checked available capacity; health AND module state AND actual CSA application/install/test probe; DB identifiers/creation provenance; browser binary/websocket versions/test signal; clock checks; exact sanitized command/return/logs. Never dump credentials/container env. Retained image digest/package observed by research are candidates, not mandatory equality to an upstream SHA; if selecting another test image, record provenance and revalidate relevant framework mechanisms. Pin a tested image, not only moving odoo:19.0.
-
-CLI HttpCase server/Chrome may bind inside its isolated container on 127.0.0.1; development UI container-interface listening is separate from HOST localhost-only publication. One-off tests need no public service-port publication. Resource bounds must be explicit and capacity-proven; inability to afford browser/test runtime is a blocker, not permission to borrow the old UI.
-
-Preserve odoo-csa-cycle1 containers and retained volumes/data. Its mounted retired Cycle 2 host path is absent: health/database selector is NOT candidate-source evidence. No restart/rebind/recreate of it or unrelated services. New project's authorized test processes may be started/stopped/recreated by preparation/descendants only. Use unique fresh DB identifiers (validated lowercase PostgreSQL identifiers), verify nonexistence, refuse reuse/reset/drop. Preserve new logs/fixtures/volumes too; reruns choose new names. No down -v, destructive reset, database/volume/branch deletion or unrelated cleanup. Stop only new lane-referencing Odoo processes before source switch for upgrade and before eventual Git lane cleanup; retain volumes and record stop/start/recovery. Reviewer uses approved frozen artifact and fresh databases; no competing source writer. If retained data exhausts capacity, needs_input for retention/cleanup, not automatic deletion.
-
-## 14. Two installation proofs and a true baseline update
-
-Fresh candidate proof: frozen exact candidate source/pinned isolated test image; new nonexistent DB; explicit six init, without demo, required test phases/selectors, named imported/executed manifest and zero required skips. Separate fresh original-five installation with csa_portal absent/uninstalled proves optionality and no portal dependency. Structure/compile/diff tests accompany runtime proof, never replace it.
-
-True baseline-to-candidate proof is DIFFERENT:
-
-1. A separate new isolated DB installs the original five from the EXACT baseline SHA 840c5234064c6f815f67fc0eff71fd1cce1f854f using a read-only hash-proven baseline artifact. Do not alter canonical checkout or switch a live mounted branch.
-2. Persist valid synthetic fixtures via baseline authorized services/test-owned setup cursor: company/partners/memberships/generated dates; active/cancelled/completed or authentic terminal history; skip/intent/reversal/missed/correction; member lock actor/time; native picking/moves/lot/reservation/shortage/custody/handoff/reconciliation and uniqueness/link keys. Use multiple valid distributions rather than impossible mixed states. Setup commits are test-only; ordinary TransactionCase rollback does not preserve a migration fixture.
-3. Save stable record IDs, values, immutable event/lock/hash/reversal/native link evidence and expected data digests. Keep baseline package/image identity distinct from custom-addon source. Stop ONLY the new test Odoo process; expose frozen candidate source in the authorized project.
-4. On the SAME retained fixture DB run update of csa_core,csa_distribution,csa_sale,csa_allocation,csa_stock and init csa_portal. Do not initialize candidate first and call that a baseline upgrade. This fixture DB is the explicit exception to fresh-only test creation, not permission to reuse an arbitrary retained customer DB.
-5. Compare retained identity/data/history hashes/locks/native evidence/constraints; no owner rebind or rewritten event hashes, fictional policy/receipt backfill or stock/financial effects. New policy/zone defaults unset/disabled and private gates initialized safely. Run actual stage-applicable regression/security/HTTP/browser/concurrency plus upgrade assertions; capture both installation and update logs/state/fixture comparison. If using a newer Odoo test image, separate platform change from custom-addon migration claims.
-
-At scaffold/read stages the policy/receipt schema is not yet implemented; prove installed artifact and retained baseline data, not fictional disabled fields. At action/cumulative stages verify the actual new disabled defaults and history compatibility. Preparation supplies canonical invocation that includes applicable real upgrade proof, or a documented canonical child phase called by it; focused commands are insufficient. Refusal to reuse an arbitrary retained DB remains tested.
-
-## 15. Sources, verification limits and handoff
-
-Required readings completed: repository AGENTS/project brief; accepted ADRs 0001–0005; Cycle 3 operator evidence/recovery; readiness-2026-09-30; both parent packets and live downstream card contracts. Current native cards supersede the readiness note's historical unseeded status, not its safety findings.
-
-Normative research inputs in research/cycle-4:
-
-- csa-member-portal-cutoff-workflows.md, especially §§4–9 / WF-01–08 and AC-C4-MEMBER-01; member-workflow-citations.json and successful member-source-receipts.json.
-- odoo19-portal-security-http-decisions.md, especially §§5–14; technical-packet-verification.json and technical-evidence installed/public/docs/repository receipts.
-
-Baseline locators: core csa_domain.py:76–96 (one exact membership partner); distribution csa_operator.py:95–177 (manager disposition / mutable distribution hash), :208–264 (linked reversal), :274–341 (immutable event); distribution csa_distribution.py:99–126 (generation/cancellation); stock csa_operator.py:11–15 (optional fulfillment guard); ADR0005 (sole delivered boundary). The accepted document resolves research proposals into this contract; the packets remain evidence, not competing authority.
-
-Installed Odoo Community research identity: 19.0.20260908, digest odoo@sha256:144175ec0039d52daff1d79f7e51c9281ca3c98b96c830feb49d09764a9f5d7c. Public source pin fd328e07e536e686f4e60a7dcc5812dfb40db763 is NOT asserted to be the image revision; research found three differing compared files. Official source snapshots support ACL/rule composition, portal token/commercial-partner caveats, UTC-naive datetime, native locks/retry/REPEATABLE READ and native HttpCase/browser discovery. Candidate verification must establish its own identity and behavior.
-
-Synthesis verification is offline evidence integrity, policy/time reference examples and contract coverage, plus read-only live canonical/lane/structure checks. It executes NO Odoo product test, database probe, customer action, browser acceptance, concurrency proof or migration. Those remain mandatory downstream obligations. `synthesis-contract-verification.json` explicitly records this distinction; a document checker cannot prove implemented security. Existing parent evidence is preserved, not overwritten or presented as newly executed product tests.
-
-Completion of this contract releases the existing preparation child only. Preparation commits ADR on its lane and seeks native exact-SHA review; the graph then governs read-only, actions, security, cumulative review and local delivery. No new runnable cards, source edits, commits, target advancement, push, runtime start/restart, deployment, external contact or data deletion by this synthesis. Unapproved real farm terms remain disabled, not silently accepted. If these bounded defaults cease to satisfy the requested outcome, typed needs_input is the correct next state.
+# ADR 0006: Exact-member portal, explicit cutoffs and immutable receipts
+
+Status: Accepted for the Odoo 19 development alpha. This decision does not
+approve a farm policy, deployment or handling of real member data.
+
+## Context
+
+Members need to see their own dated commitments and, where the farm explicitly
+allows it, request a change before preparation locks. Farms differ in which
+actions they offer, their deadlines and what they promise. The software must
+not infer those decisions or treat a member request as an inventory transaction.
+
+## Decision
+
+### Keep portal authority narrow
+
+`csa_portal` is optional. It adapts native Odoo portal pages and forms;
+`csa_distribution` owns policies, request receipts and the shared write gate
+whether or not the portal is installed. See the [module map](../../README.md#modules).
+
+The adapter serves active authenticated portal users, not public or internal
+users. Before elevation it resolves the original user, exact partner and one
+server-configured company (`csa_portal.company_id`) authorized for that user.
+It checks that the membership, plan, season, distribution and sites agree.
+No company selection from the request, household or commercial-partner
+inheritance, bearer tokens or generic CSA model access is granted. The adapter
+uses scoped searches and returns only allowlisted scalar values. Foreign and
+missing records get the same unavailable response.
+
+Reads display generated commitments, not all theoretical pickup dates. Draft
+commitments are tentative; cancelled and terminal records remain own history.
+Site display is name only. Pagination bounds what can be returned, not what is
+retained. Reads do not change CSA records. Personalized responses are not
+shared or cached. The [read surface](../architecture/cycle-4-readonly-surface.md)
+documents the projection and its limits.
+
+### Separate local dates, policy and operational closure
+
+Only skip and donation intent are available. Configure a season IANA timezone
+explicitly and a policy for a dated distribution and its allowed plans through
+the authorized CSA manager model action. Store a separate UTC instant, to
+seconds, for each enabled action and display its dated local cutoff with zone
+and offset. A distribution business date is not a cutoff. Do not infer timezones
+or recurring deadlines. Reject nonexistent local times and require an explicit
+choice for ambiguous times during daylight-saving transitions.
+
+A new request must use the current immutable policy revision. Each enabled
+action has a positive allowance for the membership across its season; past
+accepted staff actions count, and reversal does not restore allowance. Absent
+or invalid policy denies member changes. Revisions can narrow terms of
+eligibility, not widen plans, extend an enabled deadline or allowance, or
+reopen a closed or disabled window. No policy edits after lock or fulfillment.
+
+At decision time on the server, after serialization, the clock must be strictly
+before the cutoff; equality is too late. Active season, membership and plan,
+an open distribution and a scheduled or ready entitlement are required.
+Lock evidence, cancellation, existing fulfillment or a prior disposition can
+close an otherwise timely request. A displayed button is not a reservation.
+Manager actions on legacy dates without a policy retain their existing pre-lock
+rules. On governed dates, new manager dispositions also follow the strict
+policy. Linked manager reversal is subject to its time and operational guards;
+there is no late staff override or member reversal endpoint.
+
+### Preserve the decision and its effects
+
+Use a CSRF-protected session form. An accepted request changes only dated
+entitlement disposition and the associated evidence, not already approved
+allocation or native stock, custody, sales or accounting records. Only the
+existing authorized handoff can mark delivery. A legitimate own business
+refusal can record a denied receipt without any disposition; malformed,
+unauthorized or foreign attempts do not get a target-linked receipt.
+
+Receipts are immutable and recheck the original actor, partner, company and
+current ownership on lookup. Retrying the same request identity and payload
+returns the original accepted or denied decision, even if the window has since
+closed. Reusing the identity with a changed payload conflicts. A busy response
+is not a decision; retry the identical request. If a response is lost, use the
+own receipt or an identical retry before assuming an outcome. Reversal does not
+rewrite or reapply the recorded decision.
+
+Use the shared season write gate for competing changes, with native transaction
+retry on serialization failure. This trades throughput within a season for
+consistent authorization, quota and lock decisions. A unique receipt alone
+cannot serialize eligibility; request-only locks cannot protect against staff
+or stock writers. Persist receipt and accepted effects atomically; no separate
+manual business commit. See the [action surface](../architecture/cycle-4-member-action-surface.md).
+
+## Consequences
+
+Installation and upgrades do not activate a policy or invent historical receipts.
+Before real use, explicitly approve the company and covered plans, zone and dated
+cutoffs, whether to offer each action and on what quota/terms, strict staff
+cutoffs and no reopening, and member guidance and retention. No decisions are
+inferred. Skip means no makeup, credit or refund; donation intent is not physical
+donation, tax evidence or delivery. No site changes, delegation, notifications or
+member-driven financial or stock remedies are implied.
+
+The old Cycle 4 requirement-ID mapping was superseded by the portable verifier.
+For each native run it checks imported membership of the selected tests and that
+their identities match executions, with clean final native results and required
+browser markers. It does not certify requirement-to-test traceability. See
+[what a green check means](../development.md#what-a-green-check-means) for
+scope and the difference between PR-head and integrated-commit checks.

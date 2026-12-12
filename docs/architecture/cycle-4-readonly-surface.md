@@ -3,11 +3,12 @@
 > Historical Cycle 4 evidence. For the current command, prerequisites and
 > resource lifecycle, see [development verification](../development.md).
 
-This increment targets Odoo 19 Community 19.0-20260908 and is Odoo-compatible,
-not OCA-conformant. It preserves the original five addon dependency lists and
-LGPL-3 licenses. `csa_portal` depends only on `csa_distribution, portal` and
-remains optional. ADR 0006 is authoritative; no policy, receipt or action schema
-is introduced, and H1–H6 real farm activation decisions remain unset.
+This note describes the Odoo 19 Community read-only increment. The optional
+`csa_portal` add-on depends only on `csa_distribution` and `portal`.
+The read-only increment did not introduce policy, receipts or submission.
+Those shipped later, as described in the [action surface](cycle-4-member-action-surface.md)
+and [ADR 0006](../adr/0006-exact-member-portal-cutoffs.md). Real farm decisions
+and activation are outside this evidence.
 
 ## Member boundary
 
@@ -30,7 +31,7 @@ scalar names are projected. Foreign and nonexistent IDs use identical generic
 404 bodies and private,no-store headers. Malformed references reject with 400.
 
 No elevated recordset is sent to QWeb. Membership and entitlement dictionaries
-contain exactly ADR allowlisted scalar keys, with action_availability unavailable.
+contain allowlisted scalar values. Actions were unavailable at this stage.
 Fixed reference paths carry local IDs as locators, not credentials. Site output
 is its name only. No contact/address/host, peer/roster, sale/native stock link,
 actor, audit note, token, financial information, chatter or attachment is exposed.
@@ -91,10 +92,9 @@ do not replace it with post-limit filtering or a wider raw candidate cap.
 
 ## Verification and recovery
 
-Canonical mapping advances to readonly: preparation plus READ-01–12. It maps
-actual imported named post-install HttpCase/browser methods and fail-closed
-command/harness evidence. Chrome/websocket tests require a member-business success
-signal in addition to native result/discovery equality and zero failures/skips.
+Read-stage evidence used named post-install HttpCase and Chrome cases. The
+browser check required positive member navigation and isolation signals, in
+addition to native test results.
 Assertions cover exact owner/relatives/company, forged context/config, pages,
 CRUD/RPC/image boundaries, owner transfer/login revocation, hostile DOM text,
 cache headers and complete stored CSA/native/token snapshots around reads.
@@ -113,11 +113,8 @@ pending parent retarget/restore without explicit fixture flush. Framework sessio
 the CSA/native/token snapshot and are not claimed absent. Native HttpCase patched
 credentials prove non-admin session behavior, not production password/MFA.
 
-Use the reviewed runtime contract in `docs/operations/cycle-4-runtime.md` and the
-canonical `./scripts/verify.sh` and `./scripts/verify_stack.sh` entrypoints. Fresh
-six, separate original five and genuine baseline-five fixture to candidate update
-are distinct phases. Only the approved isolated project may start/stop. Retain
-all databases/volumes/logs; no legacy rebind/restart, cleanup, publication, target
-advance, customer enablement or production/customer outcome is authorized.
-Independent native same-card exact-SHA Gilfoyle review remains required before
-the existing action child is released.
+For today’s entrypoint and cleanup, use [development verification](../development.md).
+Fresh six, separate five without the adapter, and a populated upgrade exercise
+different behaviors. The [historical runtime notes](../operations/cycle-4-runtime.md)
+explain what was retained at that stage. Do not use customer data or the legacy
+stack to repeat these checks.

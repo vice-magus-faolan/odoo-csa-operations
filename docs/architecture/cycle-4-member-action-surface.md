@@ -3,7 +3,11 @@
 > Historical Cycle 4 evidence. For the current command, prerequisites and
 > resource lifecycle, see [development verification](../development.md).
 
-Engineering artifact for Odoo 19 Community; private Odoo-compatible six-addon repository, not an OCA conformity claim. Existing manifests/licenses/dependency graph are unchanged. No customer/farm policy is installed. H1–H6 remain human activation gates in ADR 0006. Preparation and read-only review precede this increment; independent exact-SHA Gilfoyle review and the existing c1ph3r assessment remain separate from builder tests.
+This note records the Odoo 19 Community action increment. The optional adapter
+did not change the original five add-ons’ dependency lists or licenses. It did
+not install customer policy. [ADR 0006](../adr/0006-exact-member-portal-cutoffs.md)
+owns the decision; the [read surface](cycle-4-readonly-surface.md) describes the
+preceding read-only increment.
 
 ## Narrow member HTTP boundary
 
@@ -22,7 +26,7 @@ No caller-selected partner, company, actor, reason, time, context, timezone, dom
 
 `csa.member.action.policy.action_configure_member_policy` checks active CSA Manager identity and target write access/company before elevation. Only explicit strictly typed, bounded supported inputs are accepted. Season IANA zone is explicit and immutable after reference; UTC-naive cutoffs require seconds and no microseconds. Local conversion rejects DST gaps and unresolved folds. Positive lifetime membership-season allowances count all corresponding accepted operator events, including legacy backend evidence; reversal never refunds allowance. Disabled is not unlimited.
 
-Policy revisions are immutable; referenced season/company/date identity is protected. Revisions may only narrow allowed plans, deadlines and allowances; closed/disabled windows cannot reopen. No operational lock or fulfillment policy change is allowed. Legacy no-policy manager behavior is retained. Governed backend actions and existing bounded reversals use strict cutoff/quota policy without a late/post-lock exception. No member reversal endpoint exists.
+Policy revisions are immutable; referenced season/company/date identity is protected. Revisions may only narrow allowed plans, deadlines and allowances; closed/disabled windows cannot reopen. No operational lock or fulfillment policy change is allowed. Legacy no-policy manager behavior is retained. Governed backend dispositions enforce cutoff and quota. Linked reversals honor cutoff and operational closure but do not check for unused quota or credit it back. Neither path has a late exception. No member reversal endpoint exists.
 
 Receipts retain original actor/partner/company, request identity and semantic hash, policy revision and cutoff/local-offset snapshot, decision clock, observed operational state, disposition and event linkage. Exact accepted or denied replay returns the same reference without extra receipt/event/quota/gate revision. Same key with different target/action/revision conflicts. Ownership is reauthorized before replay and receipt lookup. Receipt reads expose no staff notes, IDs, native stock records or approval references.
 
@@ -44,8 +48,8 @@ The verifier's synthetic fixture setup and independent cursor/failure transactio
 
 ### Parent-company writer inventory and creation-time site identity
 
-C4-ACT-PARENT-WRITER-001 is closed at the producer, not by pretending cache
-invalidation refreshes REPEATABLE READ. `csa_core.models.csa_domain.CsaDropSite.write`
+The producer enforces this invariant; cache invalidation cannot refresh a
+REPEATABLE READ snapshot. `csa_core.models.csa_domain.CsaDropSite.write`
 checks native caller write access, then rejects any different `company_id` before
 any write. This applies to every site, including unreferenced/inactive records,
 multi-record writes and ordinary sudo. A company's site identity is fixed by
@@ -95,8 +99,14 @@ Member disposition changes only dated entitlement state, append-only operator ev
 
 ## Evidence and recovery
 
-Run `./scripts/verify.sh` and `./scripts/verify_stack.sh` only from the registered clean sequential lane, approved isolated project and fresh databases. Actions-stage mapping carries inherited preparation/read-only checks plus ACT/CONC requirements. Native imported/selected/executed identities and totals must agree with zero failures/errors/skips. Three actual Chrome success signals are required. Exact baseline five is installed and persisted before candidate update; old stored identity/evidence is hash-compared and new policy/receipts/zone/pointers must remain unset rather than fabricated backfill.
-
-Freeze source during tests and review. Keep retained databases/volumes/containers/logs; stop only new-project containers, verify stopped state and unchanged legacy identity. No push, main advancement, deployment or real farm activation is part of this artifact. Failed/intermediate probes are retained and never treated as acceptance. Runtime and final SHA receipts belong to the verifier report and native review handoff, not guessed into this document.
+The [development verifier](../development.md) is the current check. Its full run
+checks native identities and browser markers, the original five without the
+portal, and a populated upgrade. Existing records and history must survive the
+upgrade; policy, receipts and timezone are not fabricated for old data.
+Independent cursor cases exercise contention and rollback separately from the
+shared-cursor HTTP tests. The [cumulative record](cycle-4-cumulative-acceptance.md)
+and [historical assessment](../security/cycle4-assessment-27a1ddc.txt) describe
+what the earlier evidence did and did not establish. Use synthetic data, not
+a live farm or the legacy stack.
 
 Residual boundaries: season-level serialization intentionally trades write throughput for conservative eligibility safety; private exact-version ORM lock behavior requires reinspection on Odoo upgrades; corrupted historical fixtures exercise fail-closed reads without implying normal writers may corrupt identities. Real farm terms, real member support/privacy retention and production outcomes are unobserved.

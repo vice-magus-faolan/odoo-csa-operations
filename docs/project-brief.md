@@ -1,4 +1,9 @@
-# Hermes Project Brief: Odoo CSA Operations
+# Project brief: Odoo CSA Operations
+
+This is the product source of truth for scope and design goals, not a list of
+shipped capabilities. See the [developer alpha guide](../README.md) for what is
+available and [ADR 0006](adr/0006-exact-member-portal-cutoffs.md) for the
+accepted member portal design.
 
 ## Mission
 
@@ -409,10 +414,13 @@ Initial portal information:
 - drop site
 - distribution history
 
-Later actions:
+Action scope (see [ADR 0006](adr/0006-exact-member-portal-cutoffs.md)):
 
-- request skip
-- donate share
+- skip and donation intent are available only under explicit policy
+- physical donation is not implemented
+
+Possible later actions:
+
 - select makeup
 - change drop site
 - manage recurring add-ons
@@ -709,7 +717,7 @@ Review these relationships carefully before implementation.
 
 ---
 
-# Questions the Team Must Resolve
+# Design questions
 
 These should be answered through focused technical investigation before significant coding.
 
@@ -1023,114 +1031,6 @@ In this context, "customer" means organizations installing the CSA application i
 
 ---
 
-# Suggested Hermes Team Responsibilities
-
-## Faolan — Coordinator / Architect
-
-Own:
-
-- project decomposition
-- architectural consistency
-- task routing
-- decision log
-- unresolved questions
-- final integration decisions
-
-Faolan should actively prevent premature expansion beyond the MVP.
-
----
-
-## k3rn3l — Primary Builder
-
-Own:
-
-- Odoo module scaffolding
-- model implementation
-- spike implementations
-- tests
-- migrations during active development
-- implementation notes
-
-Begin with technical spikes before constructing the full module suite.
-
----
-
-## Gilfoyle — Reviewer
-
-Own:
-
-- architecture review
-- code review
-- unnecessary complexity detection
-- Odoo anti-pattern identification
-- upgradeability review
-- dependency review
-- test adequacy
-
-Gilfoyle should challenge any custom code that duplicates existing Odoo behavior.
-
-A useful recurring question is:
-
-> Why is this custom code necessary instead of standard Odoo?
-
----
-
-## Elara — Product / Workflow Scout
-
-Investigate real CSA workflows where unresolved product questions remain.
-
-Priorities:
-
-- enrollment variations
-- skip policies
-- makeup policies
-- drop-site workflows
-- recurring versus one-time add-ons
-- farm-wide cancelled distributions
-- common administrative pain points
-
-Return concrete workflow examples rather than general CSA commentary.
-
----
-
-## tr4c3 — External Technical Research
-
-Research current Odoo 19 and OCA behavior for unresolved dependencies.
-
-Priorities:
-
-- Inventory
-- batch transfers
-- Dispatch
-- portal patterns
-- subscription integration
-- OCA delivery modules
-- current OCA agriculture status
-- existing CSA modules
-
-Treat older Odoo-version behavior as historical evidence, not proof of current behavior.
-
----
-
-## c1ph3r — Security / Data Review
-
-Review:
-
-- portal authorization
-- record rules
-- multi-company isolation
-- access to member information
-- assistance-program data
-- possible sensitive financial information
-- controller exposure
-- IDOR risks
-- CSRF assumptions
-- permissions around drop-site rosters
-
-Pay particular attention to any future assistance or SNAP functionality.
-
----
-
 # First Execution Cycle
 
 Do not start by implementing every proposed module.
@@ -1242,7 +1142,7 @@ Use as much native Odoo Inventory functionality as possible.
 
 ### Task F — Architecture Review
 
-Gilfoyle reviews the spikes before additional production code is built.
+Review the spikes independently before expanding the implementation.
 
 The review should explicitly answer:
 
