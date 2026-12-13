@@ -4,20 +4,13 @@ A modular Odoo 19 application suite for Community Supported Agriculture operatio
 
 The project models CSA-specific concepts—seasons, share plans, memberships, distributions, entitlements, drop sites, and harvest-driven allocations—while keeping Odoo's standard applications responsible for generic ERP transactions.
 
-## Status
+## Developer alpha
 
-Cycle 1 contains a verified Odoo 19 architecture spike for exactly `csa_core`, `csa_sale`, `csa_distribution`, `csa_allocation`, and `csa_stock`. It proves the bounded path from confirmed CSA sale line through membership, entitlement, approved allocation, native stock fulfillment, lot-bearing move lines, and drop-site batches.
-
-Cycle 2 adds explicit native-reservation/shortage observation, custody evidence, authorized member handoff, native-outcome reconciliation, and a distribution completion gate. Cycle 3 adds manager-only operator surfaces for read-only loading summaries and pickup rosters, pre-lock skip/donation intent, missed-pickup evidence/correction, and hardened immutable lock evidence. It deliberately does not implement portal workflows, payment customization, Dispatch Management, MRP, route optimization, SNAP, assistance, custom mobile applications, partial-handoff/backorder policy, return/remedy workflows, a site/date operator role, or a custom roster PDF.
-
-See [`docs/architecture/cycle-1-final-evidence.md`](docs/architecture/cycle-1-final-evidence.md) for the bounded Cycle 1 evidence, [`docs/architecture/cycle-2-completion-reconciliation-evidence.md`](docs/architecture/cycle-2-completion-reconciliation-evidence.md) for Cycle 2 behavior, and [`docs/architecture/cycle-3-operator-evidence.md`](docs/architecture/cycle-3-operator-evidence.md) with [`docs/operations/cycle-3-recovery.md`](docs/operations/cycle-3-recovery.md) for Cycle 3 verification, recovery, and remaining unknowns.
-
-Cycle 4's optional `csa_portal` now provides authenticated exact-member read-only
-membership, generated calendar/site-name and bounded history pages. It grants no
-CSA model access or member mutation. Server farm scope remains unconfigured on
-real data; no live policy, publication or deployment is implied. See
-[`docs/architecture/cycle-4-readonly-surface.md`](docs/architecture/cycle-4-readonly-surface.md)
-and ADR 0006 for the field/security/runtime contract and explicit test limitations.
+Production hosting is undecided; this developer alpha targets self-managed
+Odoo 19 Community for evaluation with synthetic data in a disposable PostgreSQL
+database. CSA Operations covers seasonal share enrollment, dated entitlements,
+and harvest-driven fulfillment grouped by pickup site. It is not a full
+farm-management ERP, a production installation guide, or a live farm pilot.
 
 ## Design rules
 
@@ -29,31 +22,87 @@ and ADR 0006 for the field/security/runtime contract and explicit test limitatio
 - Optional concerns stay out of the MVP until evidence justifies them.
 - Generated entitlements, fulfillment, and batches must be idempotent.
 
-See [`docs/project-brief.md`](docs/project-brief.md) for the complete product brief and [`docs/development.md`](docs/development.md) for development verification and recovery.
+## Modules
 
-## Development installation
+| Add-on | Direct dependencies | What it provides |
+| --- | --- | --- |
+| `csa_core` | `base` | Seasons, share plans, memberships and drop sites |
+| `csa_distribution` | `csa_core` | Dated distributions and entitlements, operator dispositions, member policies and receipts |
+| `csa_sale` | `csa_distribution`, `sale` | Enrollment from confirmed CSA sale lines |
+| `csa_allocation` | `csa_core`, `csa_distribution`, `product` | Harvest-driven allocation with human approval |
+| `csa_stock` | `csa_core`, `csa_distribution`, `csa_allocation`, `stock`, `stock_picking_batch` | Native stock fulfillment and site batches, custody, handoff and reconciliation |
+| `csa_portal` (optional) | `csa_distribution`, `portal` | Authenticated member views and policy-gated requests |
 
-The CSA add-ons have been tested with Odoo 19 Community and PostgreSQL in a
-development environment. Use a disposable database for evaluation.
+## Install in a development environment
 
-1. Add this repository's `addons/` directory to Odoo's `addons_path`, keeping
-   the standard Odoo add-on paths.
-2. Restart the development server. With developer mode enabled, choose
-   **Apps → Update Apps List** and clear the default **Apps** filter to find the
-   CSA modules by technical name.
-3. Install the modules you need; Odoo installs their declared dependencies.
-   `csa_portal` is optional and is not required by the other CSA modules.
+Use a self-managed development host where you can add custom modules. See
+[Odoo 19 source installation](https://www.odoo.com/documentation/19.0/administration/on_premise/source.html)
+for the upstream server and database setup.
+
+1. Start with a full Git checkout, an Odoo 19 Community development server,
+   and a new disposable PostgreSQL database. Keep the standard Odoo add-on
+   paths and add this checkout’s `addons/` directory to `addons_path`.
+2. Restart your development server. Enable developer mode, choose
+   **Apps → Update Apps List**, then clear the default **Apps** filter to find
+   the modules by technical name (they are not marked as applications).
+3. Install `csa_sale` and `csa_stock` to pull in the other three CSA backend
+   modules through their declared dependencies. Install `csa_portal` only if
+   you want member pages. To start with reads, leave all member policies unset.
+4. Seed a test company’s season and drop sites, then its share plans and dated
+   distributions. Enroll a test member through an authorized membership workflow,
+   or link a test product to its plan via `csa_share_plan_id` and confirm a
+   one-share sale line. Generate dated entitlements before evaluating allocation
+   and stock fulfillment. Use supported model actions in your dev shell. The
+   [enrollment fixtures](addons/csa_sale/tests/test_sale.py) show how to prepare
+   the records; they are tests, not data loaded on installation.
+
+**What is in the backend UI:** **CSA Operations → Distributions** shows existing
+records. **Entitlements** has manager actions for recording and reversing eligible
+dispositions. With `csa_stock`, managers can see **Fulfillments**, **Site Batches**
+(including the loading summary) and **Dispatch Roster**; stock actions also
+require the applicable native Inventory permissions. There are no dedicated CSA
+setup screens for seasons, plans, sites, product-to-plan linking or member
+policies, and the operator screens are not a full lifecycle wizard.
+
+## Optional member portal
+
+In a disposable environment, an administrator can set the server parameter
+`csa_portal.company_id` to one existing test company ID. Use an active portal
+user authorized for that company whose exact partner owns the test membership.
+At `/my/csa`, the member can read their memberships, generated dates, site
+names and bounded history. There is no household delegation, pickup-address
+publication or generic access to CSA models. Viewing pages does not mutate CSA
+records. An unset or invalid company scope exposes no CSA data.
+
+To evaluate actions, set an explicit season business timezone and use the
+`csa.member.action.policy.action_configure_member_policy` manager action to
+configure a test distribution and its allowed share plan. See the
+[member action fixtures](addons/csa_portal/tests/test_actions.py) for an example.
+[ADR 0006](docs/adr/0006-exact-member-portal-cutoffs.md) describes the policy
+and its limits. The portal accepts a skip or donation intent only for an
+eligible member and an open, unfulfilled date before both its operational
+lock and the applicable cutoff. Equality at the cutoff is too late. Missing or stale policy,
+disabled actions, exhausted allowance and conflicting dispositions can prevent
+a new effect.
+
+The member receives a private receipt for acceptance or a valid business denial.
+An identical retry by the same still-authorized member returns the original
+receipt, not a new decision. Invalid or unauthorized submissions do not create
+one. A skip is not a refund, credit or makeup. Donation intent does not donate
+produce, move inventory or mark delivery. Installing the portal does not
+configure a farm, approve real terms or enable a live policy.
 
 ## Repository verification
 
-From a clean, full Git checkout on a supported Docker development host, run:
-
-```bash
-./scripts/verify.sh
-```
-
-For requirements, offline checks and what the command runs and cleans up, see
-[development verification](docs/development.md).
+Run `./scripts/verify.sh` from a clean commit in a full checkout on a Linux
+x86-64 development host with Bash, Python 3.12+ and Docker Compose v2. It builds
+an isolated Odoo 19 Community and PostgreSQL test environment. Use
+`./scripts/verify.sh --static` for offline checks without Docker. A full pass
+includes matching selected and executed native tests, browser success signals,
+a five-module installation without the portal, a populated upgrade and
+independent transaction checks. See [development verification](docs/development.md)
+for requirements, CI scope, logs and teardown. This is synthetic test evidence,
+not approval to deploy, use real member data or start a pilot.
 
 ## License
 

@@ -4,7 +4,7 @@
 
 Build the CSA operations layer between farm operations and standard Odoo 19 ERP capabilities. Do not turn this repository into a full farm-management ERP.
 
-The project brief in `docs/project-brief.md` is the product source of truth. Architecture decisions belong in versioned ADRs under `docs/adr/`.
+See [README.md](README.md) for product scope and the versioned ADRs in `docs/adr/` for architecture decisions.
 
 ## MVP discipline
 

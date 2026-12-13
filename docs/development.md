@@ -31,10 +31,12 @@ unit tests; it makes no Docker calls and can run before you commit. CI also
 runs `pre-commit run --all-files` using the pinned OCA module and translation
 checks. On a narrow PR, `./scripts/verify.sh --pr-base FULL_BASE_SHA` selects
 changed add-ons and their dependents. Changes to shared infrastructure or
-unknown paths select all add-ons; documentation-only changes still run the
-static checks. CI additionally uses `--check-failure-cleanup` to exercise an
+unknown paths select all add-ons. On a PR that only changes recognized
+Markdown documentation, the verifier runs the static checks
+without starting Odoo; a non-Markdown path under `docs/` is not exempt. When
+native tests are selected, CI also uses `--check-failure-cleanup` to exercise an
 intentional container failure in a separate disposable project and verify that
-it is recognized and the project's resources are gone.
+it is recognized and the project resources are gone.
 
 ## Logs and cleanup
 
@@ -44,11 +46,21 @@ before sharing. The verifier removes only the containers, networks and named
 volumes belonging to its generated project on success or failure, and checks
 for leftovers. Build images and caches are managed by Docker. If cleanup fails
 or Docker is interrupted, check the printed project name and logs before any
-manual action. Never run global pruning or operate the legacy stack as recovery.
+manual action. Never run global pruning or use the legacy Compose stack
+for verifier recovery.
 
-The [Cycle 4 runtime](operations/cycle-4-runtime.md) and
-[acceptance record](architecture/cycle-4-cumulative-acceptance.md) describe the
-historical delivery environment. The current verifier replaces that worktree's
-fixed paths, manual UI probe and approval/evidence packaging. It does not
-replace independent source review or authorize deployment, a farm pilot or
-activation of live member policies.
+## What a green check means
+
+Both CI jobs check the exact PR head so the results can be tied to the same
+commit reviewed in the PR, not to a temporary merge result. A head behind
+`main` can pass without exercising newer base changes. Check that compatibility before
+relying on a PR pass as integration evidence. A push to `main` after merge
+runs the full verifier on the actual integrated commit.
+
+For each native suite run, the verifier requires nonempty selection of imported
+Odoo tests, matching selected and executed identities without duplicates, and a
+matching final native total with no failures, errors, skips or retries. Portal
+runs also require the browser success markers. These checks show that the
+selected tests ran; they do not map tests to every business requirement. Passing
+checks do not replace review or authorize a deployment, farm pilot or live
+member policy.

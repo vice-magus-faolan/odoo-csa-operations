@@ -8,7 +8,6 @@ ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = (
     ROOT / "README.md",
     ROOT / "AGENTS.md",
-    ROOT / "docs" / "project-brief.md",
 )
 
 
