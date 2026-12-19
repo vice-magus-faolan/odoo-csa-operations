@@ -51,11 +51,15 @@ for verifier recovery.
 
 ## What a green check means
 
-Both CI jobs check the exact PR head so the results can be tied to the same
-commit reviewed in the PR, not to a temporary merge result. A head behind
-`main` can pass without exercising newer base changes. Check that compatibility before
-relying on a PR pass as integration evidence. A push to `main` after merge
-runs the full verifier on the actual integrated commit.
+Both required CI jobs, `lint` and `odoo`, check the exact PR head, not a
+synthetic merge result. A green PR alone does not prove integration with newer
+base changes. GitHub requires both checks to pass, the PR branch to be up to
+date with its base, and a PR approval before merge. If the base moves, update
+your branch and wait for the checks on the new head.
+
+A push after merge runs the full verifier on the actual integrated commit:
+`main` before the rename, `19.0` after it. Ordinary topic branch pushes do not
+trigger a separate CI run.
 
 For each native suite run, the verifier requires nonempty selection of imported
 Odoo tests, matching selected and executed identities without duplicates, and a

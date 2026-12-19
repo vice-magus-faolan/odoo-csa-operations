@@ -2,9 +2,9 @@ name: CSA verification
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "19.0"]
   push:
-    branches: [main]
+    branches: [main, "19.0"]
 
 permissions:
   contents: read
