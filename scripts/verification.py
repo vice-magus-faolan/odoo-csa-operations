@@ -140,6 +140,11 @@ def archive_source(ref, directory, *paths):
     with tarfile.open(fileobj=io.BytesIO(git("archive", ref, *paths))) as archive:
         for member in archive:
             write_member(archive, member, root)
+    # Image COPY keeps these modes; the non-root Odoo user must traverse every
+    # directory whatever the caller's umask, setgid bit or default ACL.
+    for path in root.rglob("*"):
+        if path.is_dir():
+            path.chmod(0o755)
 
 
 def write_member(archive, member, root):

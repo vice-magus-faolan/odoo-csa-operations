@@ -3,6 +3,7 @@
 import copy
 import io
 import json
+import os
 from pathlib import Path
 import signal
 import subprocess
@@ -215,12 +216,19 @@ class SourceMaterializationTests(unittest.TestCase):
         payload = self.archive(self.member("addons/", tarfile.DIRTYPE, mode=0o775),
                                self.member("addons/a.py", data=b"x = 1\n", mode=0o664),
                                self.member("scripts/run.sh", data=b"#!/bin/sh\n", mode=0o775))
-        with tempfile.TemporaryDirectory() as tmp, patch.object(verify, "git", return_value=payload) as git:
-            verify.archive_source("a" * 40, tmp, "addons", "scripts")
-            root = Path(tmp)
-            self.assertEqual((root / "addons/a.py").read_bytes(), b"x = 1\n")
-            self.assertEqual((root / "addons/a.py").stat().st_mode & 0o777, 0o644)
-            self.assertEqual((root / "scripts/run.sh").stat().st_mode & 0o777, 0o755)
+        previous = os.umask(0o077)  # A private caller umask must not hide add-ons from Odoo.
+        try:
+            with tempfile.TemporaryDirectory() as tmp, patch.object(verify, "git", return_value=payload) as git:
+                Path(tmp).chmod(0o2770)
+                verify.archive_source("a" * 40, tmp, "addons", "scripts")
+                root = Path(tmp)
+                self.assertEqual((root / "addons/a.py").read_bytes(), b"x = 1\n")
+                self.assertEqual((root / "addons/a.py").stat().st_mode & 0o777, 0o644)
+                self.assertEqual((root / "scripts/run.sh").stat().st_mode & 0o777, 0o755)
+                for directory in ("addons", "scripts"):  # explicit and implicit members
+                    self.assertEqual((root / directory).stat().st_mode & 0o7777, 0o755)
+        finally:
+            os.umask(previous)
         git.assert_called_once_with("archive", "a" * 40, "addons", "scripts")
 
     def test_links_devices_and_escaping_names_are_refused(self):
