@@ -95,7 +95,8 @@ configure a farm, approve real terms or enable a live policy.
 ## Repository verification
 
 Run `./scripts/verify.sh` from a clean commit in a full checkout on a Linux
-x86-64 development host with Bash, Python 3.12+ and Docker Compose v2. It builds
+x86-64 development host with Bash, Python 3.11+ and Docker Compose v2, or with
+native rootless Podman 4.3+ via `VERIFY_RUNTIME=podman`. It builds
 an isolated Odoo 19 Community and PostgreSQL test environment. Use
 `./scripts/verify.sh --static` for offline checks without Docker. A full pass
 includes matching selected and executed native tests, browser success signals,

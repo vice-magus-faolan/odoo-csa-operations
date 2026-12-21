@@ -1,11 +1,13 @@
 # Invoked only by the verifier with an explicit, freshly generated project name.
+# VERIFY_RUNTIME=podman reads the db image pin, limits, shared memory and
+# environment from this file (scripts/engines.py); keep images fully qualified.
 networks:
   default:
     internal: true
 
 services:
   db:
-    image: postgres@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
+    image: docker.io/library/postgres@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: odoo
