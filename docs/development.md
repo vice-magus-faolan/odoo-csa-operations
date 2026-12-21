@@ -80,7 +80,10 @@ and Podman-only options with Docker. It never falls back to the other runtime.
   both projects, and a concurrent invocation is refused.
 
 Podman's storage and temporary directories follow your `containers.conf`,
-`storage.conf` and `TMPDIR`.
+`storage.conf` and `TMPDIR`. Point `TMPDIR` at a directory without a restrictive
+default ACL: rootless builds create each `RUN` step's `/etc/resolv.conf` there,
+and if it is unreadable to other users, apt's unprivileged download sandbox
+cannot resolve package mirrors.
 
 ## Logs and cleanup
 

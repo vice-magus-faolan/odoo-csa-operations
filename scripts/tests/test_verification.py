@@ -104,6 +104,15 @@ class NativeEvidenceTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 verify.require_shm(data, verify.DB_SHM, "database")
 
+    def test_engine_progress_may_precede_but_not_follow_or_repeat_df_output(self):
+        progress = (" Volume p_odoo-data Creating\n Volume p_odoo-data Created\n"
+                    " Container p-odoo-run-353cde015bb3 Created\n")
+        verify.require_shm(progress + "1B-blocks     Avail\n268435456 268435456\n", verify.ODOO_SHM, "Odoo")
+        for data in (progress + "1B-blocks Avail\n268435456 268435456\ntrailing\n",
+                     "1B-blocks Avail\n1 1\n1B-blocks Avail\n268435456 268435456\n", progress):
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, "Missing Odoo"):
+                verify.require_shm(data, verify.ODOO_SHM, "Odoo")
+
     def test_odoo_shared_memory_must_be_exactly_256_mib(self):
         verify.require_shm("1B-blocks Avail\n268435456 268435456\n", verify.ODOO_SHM, "Odoo")
         for data in ("1B-blocks Avail\n67108864 67108864", "1B-blocks Avail\n536870912 536870912",

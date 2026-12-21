@@ -122,9 +122,11 @@ def marker(output, prefix):
 def require_shm(output, size, service):
     """Require the exact shared-memory size with at least a quarter available."""
     rows = output.splitlines()
-    if len(rows) != 2 or rows[0].split() != ["1B-blocks", "Avail"]:
+    headers = [index for index, row in enumerate(rows) if row.split() == ["1B-blocks", "Avail"]]
+    # Compose may log volume/container creation first; nothing may follow the df row.
+    if headers != [len(rows) - 2]:
         raise ValueError(f"Missing {service} shared-memory filesystem evidence")
-    total, available = map(int, rows[1].split())
+    total, available = map(int, rows[-1].split())
     if total != size or not size // 4 <= available <= size:
         raise ValueError(f"Insufficient or unexpected {service} shared-memory capacity")
 
