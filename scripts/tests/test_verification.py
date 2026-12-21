@@ -1,5 +1,6 @@
 """Offline tests for verifier decisions; no Docker or Odoo is started here."""
 
+from contextlib import contextmanager
 import copy
 import io
 import json
@@ -17,6 +18,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import engines
 import verification as verify
 from check_modules import ORIGINAL_DEPENDENCIES, PORTAL_DEPENDENCIES, approved_modules, check_manifest
+
+
+@contextmanager
+def stop_handlers():
+    """Install the verifier's real stop handlers for one test, then restore the runner's."""
+    previous = {number: signal.getsignal(number) for number in verify.STOP_SIGNALS}
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, verify.on_stop)
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 class SelectionTests(unittest.TestCase):
@@ -171,17 +186,134 @@ class LifecycleTests(unittest.TestCase):
 
     def test_stop_signal_is_preserved_and_cannot_interrupt_teardown(self):
         observed = []
-        self.verifier.cleanup.side_effect = lambda: observed.extend(
-            signal.getsignal(number) for number in verify.STOP_SIGNALS)
-        previous = signal.signal(signal.SIGTERM, verify.on_stop)
-        try:
+
+        def cleanup():
+            observed.extend(signal.getsignal(number) for number in verify.STOP_SIGNALS)
+            for number in verify.STOP_SIGNALS:  # repeated stops during teardown
+                signal.raise_signal(number)
+            observed.append("finished")
+        self.verifier.cleanup.side_effect = cleanup
+        with stop_handlers(), patch.object(sys, "stderr", io.StringIO()):
             with self.assertRaises(SystemExit) as captured, self.verifier.stack():
                 signal.raise_signal(signal.SIGTERM)
             self.assertEqual(captured.exception.code, 128 + signal.SIGTERM)
-            self.assertEqual(observed, [signal.SIG_IGN] * len(verify.STOP_SIGNALS))
+            self.assertEqual(observed[-1], "finished")
+            for handler in observed[:-1]:  # neither the raising handler nor a discarding SIG_IGN
+                self.assertNotIn(handler, (verify.on_stop, signal.SIG_IGN, signal.SIG_DFL,
+                                           signal.default_int_handler))
             self.assertIs(signal.getsignal(signal.SIGTERM), verify.on_stop)
-        finally:
-            signal.signal(signal.SIGTERM, previous)
+
+    def test_first_stop_during_successful_teardown_ends_the_invocation_after_cleanup(self):
+        for number in verify.STOP_SIGNALS:
+            finished = []
+
+            def cleanup():
+                signal.raise_signal(number)
+                signal.raise_signal(signal.SIGTERM)  # a later, different stop must not win
+                finished.append(True)
+            self.verifier.cleanup.side_effect = cleanup
+            stderr = io.StringIO()
+            with self.subTest(signal=number), stop_handlers(), patch.object(sys, "stderr", stderr):
+                with self.assertRaises(SystemExit) as captured:
+                    with self.verifier.stack():
+                        pass
+                    self.fail("success must not be reported after a stop")
+                self.assertEqual(captured.exception.code, 128 + number)
+                self.assertEqual(finished, [True])
+                self.assertIn(f"Stop signal {number} received during teardown", stderr.getvalue())
+
+    def test_stop_during_teardown_keeps_earlier_failure_and_cleanup_diagnostics(self):
+        producer = subprocess.CalledProcessError(37, ["producer"])
+
+        def cleanup():
+            signal.raise_signal(signal.SIGHUP)
+            raise RuntimeError("volumes still present: synthetic")
+        self.verifier.cleanup.side_effect = cleanup
+        stderr = io.StringIO()
+        with stop_handlers(), patch.object(sys, "stderr", stderr):
+            with self.assertRaises(SystemExit) as captured, self.verifier.stack():
+                raise producer
+        self.assertEqual(captured.exception.code, 128 + signal.SIGHUP)
+        self.assertIsInstance(captured.exception.__cause__, RuntimeError)
+        self.assertIs(captured.exception.__context__, producer)
+        self.assertIn("Cleanup also failed: volumes still present: synthetic", stderr.getvalue())
+        self.assertIn("Earlier failure: CalledProcessError(37", stderr.getvalue())
+
+    def test_stop_during_controlled_failure_teardown_is_not_accepted_as_success(self):
+        def cleanup():
+            signal.raise_signal(signal.SIGTERM)
+            self.verifier.cleaned = True
+        self.verifier.cleanup.side_effect = cleanup
+        self.verifier.odoo_run = MagicMock(side_effect=subprocess.CalledProcessError(
+            37, ["podman", "run", "python3", "-c", "raise SystemExit(37)"]))
+        with stop_handlers(), patch.object(sys, "stderr", io.StringIO()), \
+                patch.object(verify, "Verifier", return_value=self.verifier), \
+                self.assertRaises(SystemExit) as captured:
+            verify.verify_failure_cleanup("a" * 40, engines.Runtime("docker"))
+        self.assertEqual(captured.exception.code, 128 + signal.SIGTERM)
+
+    def test_stop_during_first_teardown_starts_no_further_project_or_success(self):
+        self.verifier.cleanup.side_effect = lambda: signal.raise_signal(signal.SIGTERM)
+        self.verifier.verify = MagicMock()
+        args = MagicMock(static=False, pr_base=None, check_failure_cleanup=True)
+        runtime = engines.Runtime("docker")
+        stdout = io.StringIO()
+        with stop_handlers(), patch.object(sys, "stderr", io.StringIO()), patch.object(sys, "stdout", stdout), \
+                patch.object(verify, "parse_args", return_value=(args, runtime)), \
+                patch.object(verify, "require_clean_source"), patch.object(verify, "static_checks"), \
+                patch.object(verify, "git", return_value=b"a" * 40), \
+                patch.object(engines, "check_host", return_value=runtime), \
+                patch.object(verify, "Verifier", return_value=self.verifier), \
+                patch.object(verify, "verify_failure_cleanup") as second, \
+                self.assertRaises(SystemExit) as captured:
+            verify.main()
+        self.assertEqual(captured.exception.code, 128 + signal.SIGTERM)
+        self.verifier.verify.assert_called_once()
+        second.assert_not_called()
+        self.assertNotIn("Verification passed", stdout.getvalue())
+
+    def test_normal_teardown_of_both_engines_completes_through_repeated_stops(self):
+        for runtime in ("docker", "podman"):
+            verifier = verify.Verifier.__new__(verify.Verifier)
+            verifier.engine = engines.engine_for(engines.Runtime(runtime), "proj", Path("x"))
+            verifier.logs, verifier.project, verifier.started, verifier.cleaned = Path("x"), "proj", True, False
+            verifier.start = MagicMock()
+            steps, sessions = [], []
+            listed = {"teardown-list-containers": "c1\n", "teardown-list-volumes": "v1\n",
+                      "teardown-list-networks": "n1\n"}
+
+            def run(step, _argv, **_):
+                steps.append(step)
+                sessions.append(verifier.tearing_down)
+                signal.raise_signal(signal.SIGTERM if len(steps) % 2 else signal.SIGINT)
+                return listed.get(step, "")
+            verifier.run = MagicMock(side_effect=run)
+            with self.subTest(runtime=runtime), stop_handlers(), patch.object(sys, "stderr", io.StringIO()), \
+                    patch.object(sys, "stdout", io.StringIO()):
+                with self.assertRaises(SystemExit) as captured, verifier.stack():
+                    pass
+                self.assertEqual(captured.exception.code, 128 + signal.SIGTERM)
+                self.assertTrue(verifier.cleaned)
+                self.assertEqual(steps[-3:], ["teardown-containers", "teardown-volumes", "teardown-networks"])
+                self.assertTrue(all(sessions))
+                self.assertFalse(verifier.tearing_down)
+                if runtime == "podman":
+                    self.assertEqual([step for step in steps if step.startswith("remove-")],
+                                     ["remove-containers", "remove-volumes", "remove-networks"])
+                else:
+                    self.assertEqual(steps[0], "teardown")
+
+    def test_teardown_commands_run_in_their_own_session_and_others_do_not(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            verifier = verify.Verifier.__new__(verify.Verifier)
+            verifier.logs, verifier.env = Path(tmp), {}
+            done = subprocess.CompletedProcess([], 0)
+            with patch.object(verify.subprocess, "run", return_value=done) as run, \
+                    patch.object(sys, "stdout", io.StringIO()):
+                verifier.run("ordinary", ["true"])
+                verifier.tearing_down = True
+                verifier.run("teardown-step", ["true"])
+            self.assertEqual([record.kwargs["start_new_session"] for record in run.call_args_list], [False, True])
 
     def test_teardown_queries_each_owned_resource_type_and_rejects_any_residue(self):
         for runtime, label in (("docker", "com.docker.compose.project"), ("podman", "csa.verify.project")):
@@ -238,10 +370,18 @@ class SourceMaterializationTests(unittest.TestCase):
                    self.member("../escape.py", data=b"x"), self.member("/abs.py", data=b"x"),
                    self.member("addons/../../escape.py", data=b"x"))
         for member in invalid:
-            with self.subTest(name=member[0].name), tempfile.TemporaryDirectory() as tmp:
+            # A test-owned parent holds an unrelated sibling named like the escape target;
+            # only the test's own outer directory is inspected for escaped writes.
+            with self.subTest(name=member[0].name), tempfile.TemporaryDirectory() as parent:
+                sibling = Path(parent) / "escape.py"
+                sibling.write_bytes(b"unrelated")
+                outer = Path(parent) / "outer"
+                root = outer / "extract"
+                root.mkdir(parents=True)
                 with patch.object(verify, "git", return_value=self.archive(member)), self.assertRaises(ValueError):
-                    verify.archive_source("a" * 40, tmp, "addons")
-                self.assertEqual(list(Path(tmp).parent.glob("escape.py")), [])
+                    verify.archive_source("a" * 40, root, "addons")
+                self.assertEqual(sorted(outer.rglob("*")), [root])
+                self.assertEqual(sibling.read_bytes(), b"unrelated")
 
     def test_existing_file_is_never_overwritten(self):
         payload = self.archive(self.member("a.py", data=b"one"), self.member("a.py", data=b"two"))

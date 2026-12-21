@@ -78,6 +78,11 @@ and Podman-only options with Docker. It never falls back to the other runtime.
   lock at `~/.cache/odoo-csa-operations/verify-podman.lock` (from the account's
   home, independent of `$HOME` and the worktree) is held through the teardown of
   both projects, and a concurrent invocation is refused.
+- While holding that lock, the verifier lists containers, volumes and networks
+  labelled `csa.verify.project` for the account and refuses to start if any
+  remain from an earlier run, from any worktree, or if the listing fails. It
+  removes nothing at that point: recover the named project first, as described
+  under Logs and cleanup, then retry.
 
 Podman's storage and temporary directories follow your `containers.conf`,
 `storage.conf` and `TMPDIR`. Point `TMPDIR` at a directory without a restrictive
@@ -93,7 +98,11 @@ before sharing. The verifier removes only the containers, networks and named
 volumes belonging to its generated project on success or failure, and checks
 for leftovers, including stopped containers. A stop signal (`SIGINT`, `SIGTERM`
 or `SIGHUP`) still tears down the project, and a repeated signal cannot
-interrupt teardown. Build images and caches are managed by the container engine.
+interrupt teardown, whose commands run in their own session. A stop received
+during teardown is kept: once teardown finishes, the verifier exits with
+128 plus the first signal's number instead of reporting success or starting the
+failure-cleanup project, and prints any earlier failure and cleanup error. Build
+images and caches are managed by the container engine.
 If cleanup fails or the engine is interrupted, check the printed project name and
 logs before any manual action. Never run global pruning or use the legacy Compose stack
 for verifier recovery.

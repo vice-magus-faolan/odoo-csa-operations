@@ -1,5 +1,7 @@
 """Offline tests for engine selection, host refusal and Podman lifecycle commands."""
 
+from contextlib import contextmanager
+import fcntl
 import io
 import json
 import os
@@ -239,10 +241,31 @@ class PodmanCommandTests(unittest.TestCase):
         self.assertEqual(steps[-3:], ["teardown-containers", "teardown-volumes", "teardown-networks"])
 
 
+def podman_inventory(**found):
+    """Patch capture() with label-filtered Podman listings; any other command fails the test."""
+    commands = []
+
+    def capture(argv):
+        commands.append(argv)
+        kind = {"container": "containers", "volume": "volumes", "network": "networks"}[argv[1]]
+        answer = found.get(kind, "")
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    return patch.object(engines, "capture", side_effect=capture), commands
+
+
 class SerializationTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lock = patch.object(engines, "lock_path", return_value=Path(tmp.name) / "nested" / "verify.lock")
+        lock.start()
+        self.addCleanup(lock.stop)
+
     def test_podman_runs_hold_one_user_lock_and_reject_concurrent_runs(self):
-        with tempfile.TemporaryDirectory() as tmp, \
-                patch.object(engines, "lock_path", return_value=Path(tmp) / "nested" / "verify.lock"):
+        inventory, commands = podman_inventory()
+        with inventory:
             with engines.serialized(engines.Runtime("podman")) as path:
                 self.assertEqual(path.read_text(), f"{os.getpid()}\n")
                 self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -251,9 +274,62 @@ class SerializationTests(unittest.TestCase):
                         self.fail("a second run must not start")
             with engines.serialized(engines.Runtime("podman")):
                 pass
+            admitted = len(commands)
             with engines.serialized(engines.Runtime("docker")) as path:
                 self.assertIsNone(path)
+        self.assertEqual(admitted, 2 * len(engines.RESOURCE_LISTS))  # the refused run listed nothing
+        self.assertEqual(len(commands), admitted)  # Docker keeps its unchanged Compose path
 
+    def test_surviving_csa_workload_from_any_project_blocks_admission_under_the_lock(self):
+        survivors = {"containers": "3f2a1b\n"}, {"volumes": "odoo-csa-verify-other_postgres-data\n"}, \
+            {"networks": "odoo-csa-verify-other_default\n"}
+        for found in survivors:
+            inventory, commands = podman_inventory(**found)
+            with self.subTest(found=found), inventory:
+                with self.assertRaisesRegex(RuntimeError, "Earlier CSA verification resources still exist"
+                                            ".*remove only that project's resources"):
+                    with engines.serialized(engines.Runtime("podman")):
+                        self.fail("must not overlap a surviving CSA workload")
+                with self.lock_released():
+                    pass
+            # Read-only, label-filtered inventory of every kind; nothing is removed or pruned.
+            self.assertEqual(commands, [["podman", *listing, "--filter", "label=csa.verify.project"]
+                                        for listing in engines.RESOURCE_LISTS.values()])
+
+    def test_uncertain_inventory_fails_closed(self):
+        for failure in (RuntimeError("podman container ls failed: cannot connect"),
+                        RuntimeError("podman preflight failed: timed out")):
+            for kind in engines.RESOURCE_LISTS:
+                inventory, commands = podman_inventory(**{kind: failure})
+                with self.subTest(kind=kind, failure=failure), inventory, \
+                        self.assertRaisesRegex(RuntimeError, f"Cannot establish safe Podman admission: "
+                                               f"listing labelled {kind} failed"):
+                    with engines.serialized(engines.Runtime("podman")):
+                        self.fail("must not start without a trustworthy inventory")
+                self.assertEqual({argv[2] for argv in commands}, {"ls"})  # listings only
+
+    def test_retry_is_admitted_once_the_owned_workload_is_gone(self):
+        inventory, _ = podman_inventory(containers="3f2a1b\n")
+        with inventory, self.assertRaisesRegex(RuntimeError, "still exist"):
+            with engines.serialized(engines.Runtime("podman")):
+                self.fail("must not start")
+        inventory, commands = podman_inventory()
+        with inventory, engines.serialized(engines.Runtime("podman")) as path:
+            self.assertEqual(path.read_text(), f"{os.getpid()}\n")
+        self.assertEqual(len(commands), len(engines.RESOURCE_LISTS))
+
+    @contextmanager
+    def lock_released(self):
+        """The refused run must not keep the account lock."""
+        descriptor = os.open(engines.lock_path(), os.O_RDWR)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(descriptor)
+
+
+class LockPathTests(unittest.TestCase):
     def test_lock_is_scoped_to_the_account_not_the_worktree_or_home_variable(self):
         account = MagicMock(pw_dir="/home/account")
         with patch.dict(os.environ, {"HOME": "/tmp/elsewhere"}), \

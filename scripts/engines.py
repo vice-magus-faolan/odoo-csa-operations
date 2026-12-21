@@ -195,9 +195,33 @@ def serialized(runtime):
                                f"(pid {holder}, lock {path}); runs are serialized") from None
         os.ftruncate(descriptor, 0)
         os.write(descriptor, f"{os.getpid()}\n".encode())
+        require_no_survivors()
         yield path
     finally:
         os.close(descriptor)
+
+
+def require_no_survivors():
+    """Admit a Podman run only when no earlier CSA verification resource remains.
+
+    The lock serializes verifiers, not what a failed teardown leaves running.
+    This only reads label-filtered inventories; recovery stays project-scoped
+    and manual.
+    """
+    label = PodmanEngine.label
+    found = []
+    for resource, listing in RESOURCE_LISTS.items():
+        try:
+            names = capture(["podman", *listing, "--filter", f"label={label}"]).split()
+        except RuntimeError as error:
+            raise RuntimeError(f"Cannot establish safe Podman admission: listing labelled {resource} "
+                               f"failed ({error}); refusing to start") from None
+        found += [f"{resource[:-1]} {name}" for name in names]
+    if found:
+        raise RuntimeError(
+            f"Earlier CSA verification resources still exist for this user ({', '.join(found)}); a previous "
+            f"teardown did not finish. Find the project with `podman inspect` (label {label}), review its "
+            f"logs, remove only that project's resources (label {label}=<project>), then retry.")
 
 
 class Engine:

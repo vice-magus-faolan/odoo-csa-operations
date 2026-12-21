@@ -164,17 +164,23 @@ def write_member(archive, member, root):
 
 
 @contextmanager
-def signals_deferred():
-    """Keep a repeated stop signal from abandoning teardown half way."""
-    previous = {number: signal.signal(number, signal.SIG_IGN) for number in STOP_SIGNALS}
+def stops_deferred():
+    """Record stop signals during teardown so it finishes; the caller honours the first."""
+    received = []
+    previous = {number: signal.signal(number, lambda signum, _frame: received.append(signum))
+                for number in STOP_SIGNALS}
     try:
-        yield
+        yield received
     finally:
         for number, handler in previous.items():
             signal.signal(number, handler)
 
 
 class Verifier:
+    # Teardown commands run in their own session so a signal sent to the
+    # verifier's process group (terminal, timeout(1)) cannot cut them short.
+    tearing_down = False
+
     def __init__(self, head, runtime):
         self.head = head
         self.runtime = runtime
@@ -199,8 +205,9 @@ class Verifier:
         path = self.logs / f"{step}.log"
         stdin = {"stdin": subprocess.DEVNULL} if input_text is None else {"input": input_text}
         with path.open("x") as log:
-            proc = subprocess.run(argv, cwd=self.logs, env=self.env, text=True,
-                                  stdout=log, stderr=subprocess.STDOUT, timeout=timeout, **stdin)
+            proc = subprocess.run(argv, cwd=self.logs, env=self.env, text=True, stdout=log,
+                                  stderr=subprocess.STDOUT, timeout=timeout,
+                                  start_new_session=self.tearing_down, **stdin)
         print(f"{step}: exit {proc.returncode} ({path.name})", flush=True)
         proc.check_returncode()
         return path.read_text(encoding="utf-8", errors="replace")
@@ -251,6 +258,7 @@ class Verifier:
         if not self.started:
             return
         errors = []
+        self.tearing_down = True
         try:
             self.engine.teardown(self)
         except (OSError, RuntimeError, subprocess.SubprocessError) as error:
@@ -259,6 +267,8 @@ class Verifier:
             self.require_empty_project("teardown")
         except RuntimeError as error:
             errors.append(str(error))
+        finally:
+            self.tearing_down = False
         if errors:
             raise RuntimeError("; ".join(errors))
         self.cleaned = True
@@ -269,17 +279,40 @@ class Verifier:
         try:
             self.start()
             yield
-        except BaseException:
-            # Cleanup must not mask the original failure or signal.
-            try:
-                with signals_deferred():
-                    self.cleanup()
-            except (OSError, RuntimeError, subprocess.SubprocessError) as error:
-                print(f"Cleanup also failed: {error}; logs: {self.logs}", file=sys.stderr)
+        except BaseException as failure:
+            self.finish(failure)
             raise
         else:
-            with signals_deferred():
-                self.cleanup()
+            self.finish(None)
+
+    def finish(self, failure):
+        """Tear down completely; a stop received meanwhile then ends the invocation.
+
+        Cleanup never masks an earlier failure or stop. A stop that arrives during
+        teardown overrides success and ordinary failures, so nothing reports
+        success or starts another project after the operator asked to stop.
+        """
+        with stops_deferred() as stops:
+            error = self.cleanup_error()
+        if error is not None and (failure is not None or stops):
+            print(f"Cleanup also failed: {error}; logs: {self.logs}", file=sys.stderr)
+        if stops and not isinstance(failure, (SystemExit, KeyboardInterrupt)):
+            self.honour_stop(stops[0], failure, error)
+        if error is not None and failure is None:
+            raise error
+
+    def cleanup_error(self):
+        try:
+            self.cleanup()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            return error
+        return None
+
+    def honour_stop(self, signum, failure, error):
+        if failure is not None:
+            print(f"Earlier failure: {failure!r}; logs: {self.logs}", file=sys.stderr)
+        print(f"Stop signal {signum} received during teardown; exiting after cleanup", file=sys.stderr, flush=True)
+        raise SystemExit(128 + signum) from (error or failure)
 
     def database(self, name):
         self.db_exec(f"db-create-{name}", "createdb", "-U", "odoo", "--template=template0", "--encoding=UTF8", name)
