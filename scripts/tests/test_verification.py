@@ -1,15 +1,19 @@
 """Offline tests for verifier decisions; no Docker or Odoo is started here."""
 
 import copy
+import io
 import json
 from pathlib import Path
+import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import engines
 import verification as verify
 from check_modules import ORIGINAL_DEPENDENCIES, PORTAL_DEPENDENCIES, approved_modules, check_manifest
 
@@ -21,7 +25,8 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(verify.affected_modules(["addons/csa_stock/tests/x.py"]), ("csa_stock",))
 
     def test_shared_and_unknown_paths_fail_open_to_full_verification(self):
-        for path in ("scripts/verification.py", ".github/workflows/ci.yml", "addons/unknown/a.py"):
+        for path in ("scripts/verification.py", "scripts/engines.py", ".github/workflows/ci.yml",
+                     "addons/unknown/a.py"):
             with self.subTest(path=path):
                 self.assertEqual(verify.affected_modules([path]), tuple(verify.DEPENDENCIES))
 
@@ -93,11 +98,18 @@ class NativeEvidenceTests(unittest.TestCase):
         self.assertEqual(verify.test_results(log + "\n".join(verify.BROWSER_SIGNALS), discovery, ["csa_portal"]), [case])
 
     def test_database_capacity_evidence_is_required(self):
-        verify.require_db_shm("1B-blocks Avail\n536870912 134217728\n")
+        verify.require_shm("1B-blocks Avail\n536870912 134217728\n", verify.DB_SHM, "database")
         for data in ("", "wrong header\n536870912 134217728", "1B-blocks Avail\n536870912 134217727",
                      "1B-blocks Avail\n67108864 67108864", "1B-blocks Avail\n536870912 536870913"):
             with self.subTest(data=data), self.assertRaises(ValueError):
-                verify.require_db_shm(data)
+                verify.require_shm(data, verify.DB_SHM, "database")
+
+    def test_odoo_shared_memory_must_be_exactly_256_mib(self):
+        verify.require_shm("1B-blocks Avail\n268435456 268435456\n", verify.ODOO_SHM, "Odoo")
+        for data in ("1B-blocks Avail\n67108864 67108864", "1B-blocks Avail\n536870912 536870912",
+                     "1B-blocks Avail\n268435456 67108863"):
+            with self.subTest(data=data), self.assertRaisesRegex(ValueError, "Odoo shared-memory"):
+                verify.require_shm(data, verify.ODOO_SHM, "Odoo")
 
     def test_every_named_concurrency_case_and_runtime_contract_is_required(self):
         verifier = verify.Verifier.__new__(verify.Verifier)
@@ -147,14 +159,79 @@ class LifecycleTests(unittest.TestCase):
             self.fail("must not verify a partially started stack")
         self.verifier.cleanup.assert_called_once_with()
 
+    def test_stop_signal_is_preserved_and_cannot_interrupt_teardown(self):
+        observed = []
+        self.verifier.cleanup.side_effect = lambda: observed.extend(
+            signal.getsignal(number) for number in verify.STOP_SIGNALS)
+        previous = signal.signal(signal.SIGTERM, verify.on_stop)
+        try:
+            with self.assertRaises(SystemExit) as captured, self.verifier.stack():
+                signal.raise_signal(signal.SIGTERM)
+            self.assertEqual(captured.exception.code, 128 + signal.SIGTERM)
+            self.assertEqual(observed, [signal.SIG_IGN] * len(verify.STOP_SIGNALS))
+            self.assertIs(signal.getsignal(signal.SIGTERM), verify.on_stop)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
     def test_teardown_queries_each_owned_resource_type_and_rejects_any_residue(self):
-        self.verifier.project = "current-owned-project"
-        self.verifier.run = MagicMock(side_effect=["leftover\n", "", ""])
-        with self.assertRaisesRegex(RuntimeError, "leftover"):
-            self.verifier.require_empty_project("teardown")
-        self.assertEqual(self.verifier.run.call_count, 3)
-        for record in self.verifier.run.call_args_list:
-            self.assertEqual(record.args[1][-2:], ["--filter", "label=com.docker.compose.project=current-owned-project"])
+        for runtime, label in (("docker", "com.docker.compose.project"), ("podman", "csa.verify.project")):
+            with self.subTest(runtime=runtime):
+                self.verifier.engine = engines.engine_for(engines.Runtime(runtime), "current-owned-project", Path("x"))
+                self.verifier.run = MagicMock(side_effect=["leftover\n", "", ""])
+                with self.assertRaisesRegex(RuntimeError, "leftover"):
+                    self.verifier.require_empty_project("teardown")
+                self.assertEqual(self.verifier.run.call_count, 3)
+                for record in self.verifier.run.call_args_list:
+                    self.assertEqual(record.args[1][0], runtime)
+                    self.assertEqual(record.args[1][-2:], ["--filter", f"label={label}=current-owned-project"])
+                self.assertIn("-aq", self.verifier.run.call_args_list[0].args[1])  # stopped containers too
+
+
+class SourceMaterializationTests(unittest.TestCase):
+    @staticmethod
+    def archive(*members):
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w") as archive:
+            for info, data in members:
+                archive.addfile(info, io.BytesIO(data) if data is not None else None)
+        return buffer.getvalue()
+
+    @staticmethod
+    def member(name, kind=tarfile.REGTYPE, data=b"", mode=0o644, linkname=""):
+        info = tarfile.TarInfo(name)
+        info.type, info.mode, info.size, info.linkname = kind, mode, len(data), linkname
+        return info, data
+
+    def test_regular_files_and_modes_only_from_committed_archive(self):
+        payload = self.archive(self.member("addons/", tarfile.DIRTYPE, mode=0o775),
+                               self.member("addons/a.py", data=b"x = 1\n", mode=0o664),
+                               self.member("scripts/run.sh", data=b"#!/bin/sh\n", mode=0o775))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(verify, "git", return_value=payload) as git:
+            verify.archive_source("a" * 40, tmp, "addons", "scripts")
+            root = Path(tmp)
+            self.assertEqual((root / "addons/a.py").read_bytes(), b"x = 1\n")
+            self.assertEqual((root / "addons/a.py").stat().st_mode & 0o777, 0o644)
+            self.assertEqual((root / "scripts/run.sh").stat().st_mode & 0o777, 0o755)
+        git.assert_called_once_with("archive", "a" * 40, "addons", "scripts")
+
+    def test_links_devices_and_escaping_names_are_refused(self):
+        invalid = (self.member("addons/link", tarfile.SYMTYPE, linkname="/etc/passwd"),
+                   self.member("addons/hard", tarfile.LNKTYPE, linkname="addons/a.py"),
+                   self.member("addons/fifo", tarfile.FIFOTYPE),
+                   self.member("../escape.py", data=b"x"), self.member("/abs.py", data=b"x"),
+                   self.member("addons/../../escape.py", data=b"x"))
+        for member in invalid:
+            with self.subTest(name=member[0].name), tempfile.TemporaryDirectory() as tmp:
+                with patch.object(verify, "git", return_value=self.archive(member)), self.assertRaises(ValueError):
+                    verify.archive_source("a" * 40, tmp, "addons")
+                self.assertEqual(list(Path(tmp).parent.glob("escape.py")), [])
+
+    def test_existing_file_is_never_overwritten(self):
+        payload = self.archive(self.member("a.py", data=b"one"), self.member("a.py", data=b"two"))
+        with tempfile.TemporaryDirectory() as tmp, patch.object(verify, "git", return_value=payload):
+            with self.assertRaises(FileExistsError):
+                verify.archive_source("a" * 40, tmp, "a.py")
+            self.assertEqual((Path(tmp) / "a.py").read_bytes(), b"one")
 
 
 class AddonBoundaryTests(unittest.TestCase):

@@ -1,4 +1,4 @@
-"""Run native Odoo 19 verification in a disposable Compose project."""
+"""Run native Odoo 19 verification in a disposable Docker Compose or rootless Podman project."""
 
 import argparse
 from collections import Counter
@@ -6,8 +6,9 @@ from contextlib import contextmanager
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -16,14 +17,16 @@ import tempfile
 import uuid
 
 from check_modules import ORIGINAL_DEPENDENCIES, PORTAL_DEPENDENCIES, ROOT
+import engines
 
 BASELINE = "840c5234064c6f815f67fc0eff71fd1cce1f854f"
 PORTAL = "csa_portal"
 DEPENDENCIES = {**ORIGINAL_DEPENDENCIES, PORTAL: PORTAL_DEPENDENCIES}
 ODOO_ADDONS = "/usr/lib/python3/dist-packages/odoo/addons"
+COMPOSE_FILE = "scripts/compose.verify.yml"
 RUNTIME_FILES = (
     "scripts/test-runtime.Dockerfile", "scripts/chrome-package.sha256",
-    "scripts/compose.verify.yml", "scripts/test_discovery.py",
+    COMPOSE_FILE, "scripts/test_discovery.py",
     "scripts/upgrade_fixture.py", "scripts/member_concurrency.py",
 )
 BROWSER_SIGNALS = ("CSA_READONLY_BROWSER_OK", "CSA_PEER_BROWSER_OK", "CSA_ACTION_BROWSER_OK")
@@ -38,15 +41,17 @@ CONCURRENCY_CASES = {
     "site_company_writer_first_skip", "site_company_request_first_skip",
     "site_company_writer_first_donation_intent", "site_company_request_first_donation_intent",
 }
+# Shared-memory sizes required in both engines (compose.verify.yml shm_size).
+DB_SHM = 512 * 1024**2
+ODOO_SHM = 256 * 1024**2
+SHM_COMMAND = ("df", "--block-size=1", "--output=size,avail", "/dev/shm")
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 # The base image's unused default add-on path can warn before any tests run.
 DEFAULT_ADDON_PATH_WARNING = re.compile(
     r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} \d+ WARNING \? odoo\.tools\.config: "
     r"option addons_path, invalid addons directory '/mnt/extra-addons', skipped[ \t]*$",
     re.MULTILINE,
 )
-RESOURCE_LISTS = {"containers": ("container", "ls", "-aq"),
-                  "volumes": ("volume", "ls", "-q"),
-                  "networks": ("network", "ls", "-q")}
 
 
 def git(*args):
@@ -114,34 +119,74 @@ def marker(output, prefix):
     return json.loads(values[0])
 
 
-def require_db_shm(output):
+def require_shm(output, size, service):
+    """Require the exact shared-memory size with at least a quarter available."""
     rows = output.splitlines()
     if len(rows) != 2 or rows[0].split() != ["1B-blocks", "Avail"]:
-        raise ValueError("Missing database shared-memory filesystem evidence")
-    size, available = map(int, rows[1].split())
-    if size != 512 * 1024**2 or not 128 * 1024**2 <= available <= size:
-        raise ValueError("Insufficient or unexpected database shared-memory capacity")
+        raise ValueError(f"Missing {service} shared-memory filesystem evidence")
+    total, available = map(int, rows[1].split())
+    if total != size or not size // 4 <= available <= size:
+        raise ValueError(f"Insufficient or unexpected {service} shared-memory capacity")
 
 
 def archive_source(ref, directory, *paths):
-    # Only committed paths go into the build context, not the working directory.
+    """Materialize only committed regular files from Git; links and unsafe names are refused.
+
+    Explicit member checks replace tarfile's data filter, which Python 3.11 lacks.
+    """
+    root = Path(directory)
     with tarfile.open(fileobj=io.BytesIO(git("archive", ref, *paths))) as archive:
-        archive.extractall(directory, filter="data")
+        for member in archive:
+            write_member(archive, member, root)
+
+
+def write_member(archive, member, root):
+    parts = PurePosixPath(member.name).parts
+    if not parts or member.name.startswith("/") or ".." in parts:
+        raise ValueError(f"Unsafe archive path: {member.name!r}")
+    target = root.joinpath(*parts)
+    if member.isdir():
+        target.mkdir(mode=0o755, parents=True, exist_ok=True)
+    elif member.isfile():
+        target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        with archive.extractfile(member) as source, target.open("xb") as sink:
+            shutil.copyfileobj(source, sink)
+        target.chmod(0o755 if member.mode & 0o111 else 0o644)
+    else:
+        raise ValueError(f"Refusing non-regular archive member: {member.name!r}")
+
+
+@contextmanager
+def signals_deferred():
+    """Keep a repeated stop signal from abandoning teardown half way."""
+    previous = {number: signal.signal(number, signal.SIG_IGN) for number in STOP_SIGNALS}
+    try:
+        yield
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 class Verifier:
-    def __init__(self, head):
+    def __init__(self, head, runtime):
         self.head = head
+        self.runtime = runtime
         self.project = "odoo-csa-verify-" + uuid.uuid4().hex
         self.logs = ROOT / "artifacts" / "verify" / self.project
         self.logs.mkdir(parents=True, mode=0o700)
-        print(f"Verifying {head}; project {self.project}; logs {self.logs}", flush=True)
-        self.compose = ["docker", "compose", "--project-name", self.project,
-                        "--project-directory", str(self.logs), "--env-file", "/dev/null",
-                        "--file", str(self.logs / "compose.yml")]
+        print(f"Verifying {head} with {runtime.name}; project {self.project}; logs {self.logs}", flush=True)
+        self.engine = engines.engine_for(runtime, self.project, self.logs)
         self.env = {key: value for key, value in os.environ.items() if not key.startswith("COMPOSE_")}
         self.started = False
         self.cleaned = False
+        self.record_runtime()
+
+    def record_runtime(self):
+        record = {"runtime": self.runtime.name, "head": self.head, "project": self.project,
+                  "owner_label": self.engine.owned, "enforced_caps": sorted(self.runtime.controllers),
+                  "uncapped": self.runtime.uncapped, "allow_uncapped": self.runtime.allow_uncapped,
+                  "init_path": self.runtime.init_path}
+        (self.logs / "runtime.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
 
     def run(self, step, argv, input_text=None, timeout=1500):
         path = self.logs / f"{step}.log"
@@ -153,30 +198,31 @@ class Verifier:
         proc.check_returncode()
         return path.read_text(encoding="utf-8", errors="replace")
 
-    def compose_run(self, step, *args, input_text=None, timeout=1500):
-        return self.run(step, self.compose + list(args), input_text=input_text, timeout=timeout)
+    def db_exec(self, step, *argv, timeout=60):
+        return self.run(step, self.engine.db_exec(argv), timeout=timeout)
+
+    def odoo_run(self, step, argv, input_text=None, timeout=1500):
+        return self.run(step, self.engine.odoo_run(argv, interactive=input_text is not None),
+                        input_text=input_text, timeout=timeout)
 
     def build(self):
         with tempfile.TemporaryDirectory(prefix="source-", dir=self.logs) as name:
             context = Path(name)
             archive_source(self.head, context, "addons", *RUNTIME_FILES)
             archive_source(BASELINE, context / "baseline", "addons")
-            (self.logs / "compose.yml").write_bytes((context / "scripts/compose.verify.yml").read_bytes())
+            (self.logs / "compose.yml").write_bytes((context / COMPOSE_FILE).read_bytes())
             image_id = self.logs / "image-id"
-            self.run("build", ["docker", "build", "--iidfile", str(image_id),
-                               "--file",
-                               str(context / "scripts/test-runtime.Dockerfile"), str(context)])
+            self.run("build", self.engine.build(image_id, context / "scripts/test-runtime.Dockerfile", context))
             image = image_id.read_text().strip()
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", image):
-                raise ValueError("Docker build did not return an immutable image ID")
-            self.env["CSA_TEST_IMAGE"] = image
+                raise ValueError("Image build did not return an immutable image ID")
+            self.env["CSA_TEST_IMAGE"] = self.engine.image = image
 
     def require_empty_project(self, phase):
         problems = []
-        label = f"label=com.docker.compose.project={self.project}"
-        for resource, query in RESOURCE_LISTS.items():
+        for resource in engines.RESOURCE_LISTS:
             try:
-                found = self.run(f"{phase}-{resource}", ["docker", *query, "--filter", label], timeout=60)
+                found = self.run(f"{phase}-{resource}", self.engine.list_owned(resource), timeout=60)
                 if found.strip():
                     problems.append(f"{resource} still present: {found.strip()}")
             except (OSError, subprocess.SubprocessError) as error:
@@ -187,19 +233,20 @@ class Verifier:
     def start(self):
         self.build()
         self.require_empty_project("preflight")
-        self.started = True  # A failed up can still have created resources.
-        self.compose_run("db-start", "up", "--detach", "--wait", "--wait-timeout", "180", "db", timeout=240)
-        output = self.compose_run("db-shared-memory", "exec", "-T", "db",
-                                  "df", "--block-size=1", "--output=size,avail", "/dev/shm", timeout=60)
-        require_db_shm(output)
+        self.started = True  # A failed start can still have created resources.
+        for step, argv in self.engine.prepare():
+            self.run(step, argv, timeout=60)
+        self.engine.start_db(self)
+        require_shm(self.db_exec("db-shared-memory", *SHM_COMMAND), DB_SHM, "database")
+        require_shm(self.odoo_run("odoo-shared-memory", SHM_COMMAND, timeout=120), ODOO_SHM, "Odoo")
 
     def cleanup(self):
         if not self.started:
             return
         errors = []
         try:
-            self.compose_run("teardown", "down", "--volumes", "--remove-orphans", "--timeout", "30", timeout=180)
-        except (OSError, subprocess.SubprocessError) as error:
+            self.engine.teardown(self)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
             errors.append(str(error))
         try:
             self.require_empty_project("teardown")
@@ -218,23 +265,22 @@ class Verifier:
         except BaseException:
             # Cleanup must not mask the original failure or signal.
             try:
-                self.cleanup()
+                with signals_deferred():
+                    self.cleanup()
             except (OSError, RuntimeError, subprocess.SubprocessError) as error:
                 print(f"Cleanup also failed: {error}; logs: {self.logs}", file=sys.stderr)
             raise
         else:
-            self.cleanup()
+            with signals_deferred():
+                self.cleanup()
 
     def database(self, name):
-        self.compose_run(f"db-create-{name}", "exec", "-T", "db", "createdb", "-U", "odoo",
-                         "--template=template0", "--encoding=UTF8", name, timeout=60)
+        self.db_exec(f"db-create-{name}", "createdb", "-U", "odoo", "--template=template0", "--encoding=UTF8", name)
         return name
 
     def check_installed(self, step, database, modules):
-        rows = self.compose_run(step, "exec", "-T", "db", "psql", "-U", "odoo", "-d", database,
-                                "-v", "ON_ERROR_STOP=1", "-Atc",
-                                "SELECT name FROM ir_module_module WHERE state = $$installed$$ AND left(name, 4) = $$csa_$$",
-                                timeout=60)
+        rows = self.db_exec(step, "psql", "-U", "odoo", "-d", database, "-v", "ON_ERROR_STOP=1", "-Atc",
+                            "SELECT name FROM ir_module_module WHERE state = $$installed$$ AND left(name, 4) = $$csa_$$")
         if set(rows.splitlines()) != set(modules):
             raise ValueError(f"{database}: expected installed {list(modules)}, found {rows.splitlines()}")
 
@@ -243,9 +289,8 @@ class Verifier:
         flags = [f"--addons-path={ODOO_ADDONS},{addons}", "--http-interface=127.0.0.1",
                  "--workers=0", "--max-cron-threads=0", "--limit-time-real=1200",
                  "--limit-time-cpu=1200", "-d", database]
-        command = ("odoo", "shell", "--no-http") if script is not None else ()
-        return self.compose_run(step, "run", "--rm", "-T", "--no-deps", "odoo", *command,
-                                *flags, *args, input_text=script)
+        command = ["odoo", "shell", "--no-http"] if script is not None else []
+        return self.odoo_run(step, [*command, *flags, *args], input_text=script)
 
     def shell(self, step, database, fixture, *, baseline=False, **variables):
         # Stdin avoids argv/environment limits for the populated upgrade snapshot.
@@ -332,7 +377,7 @@ def require_clean_source():
         raise ValueError("Verification requires a clean checkout of committed source")
 
 
-def on_term(signum, _frame):
+def on_stop(signum, _frame):
     raise SystemExit(128 + signum)
 
 
@@ -343,12 +388,11 @@ def static_checks():
                    cwd=ROOT, check=True)
 
 
-def verify_failure_cleanup(head):
-    verifier = Verifier(head)
+def verify_failure_cleanup(head, runtime):
+    verifier = Verifier(head, runtime)
     try:
         with verifier.stack():
-            verifier.compose_run("controlled-failure", "run", "--rm", "-T", "--no-deps", "odoo",
-                                 "python3", "-c", "raise SystemExit(37)", timeout=60)
+            verifier.odoo_run("controlled-failure", ["python3", "-c", "raise SystemExit(37)"], timeout=60)
     except subprocess.CalledProcessError as error:
         if error.returncode != 37 or "raise SystemExit(37)" not in error.cmd:
             raise
@@ -359,16 +403,31 @@ def verify_failure_cleanup(head):
         raise RuntimeError("The controlled failure exited successfully")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def parse_args():
+    parser = argparse.ArgumentParser(description=__doc__, epilog="VERIFY_RUNTIME selects docker (default, CI) "
+                                     "or podman (native rootless Podman 4.3+ CLI).")
     parser.add_argument("--pr-base", help="select changed add-ons and dependents relative to this full base SHA")
     parser.add_argument("--check-failure-cleanup", action="store_true",
                         help="also exercise exit propagation and teardown in a separate disposable project")
     parser.add_argument("--static", action="store_true", help="run only offline repository and verifier checks")
+    parser.add_argument("--allow-uncapped-podman", action="store_true",
+                        help="Podman only: run without the CPU/memory caps the host cannot enforce")
+    parser.add_argument("--podman-init-path", metavar="PATH",
+                        help="Podman only: absolute path of the init binary for Odoo containers")
     args = parser.parse_args()
+    try:
+        runtime = engines.select_runtime(os.environ, args.allow_uncapped_podman, args.podman_init_path)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.static and (args.pr_base or args.check_failure_cleanup or args.allow_uncapped_podman
+                        or args.podman_init_path):
+        parser.error("--static must be used alone")
+    return args, runtime
+
+
+def main():
+    args, runtime = parse_args()
     if args.static:
-        if args.pr_base or args.check_failure_cleanup:
-            parser.error("--static must be used alone")
         static_checks()
         return
     require_clean_source()
@@ -378,18 +437,21 @@ def main():
     if not selected:
         print("Documentation-only changes; no native Odoo tests selected")
         return
-    if not hasattr(tarfile, "data_filter"):
-        raise RuntimeError("Python with tarfile data filtering is required (use Python 3.12+)")
-    signal.signal(signal.SIGTERM, on_term)
+    for number in (signal.SIGTERM, signal.SIGHUP):  # SIGINT already raises KeyboardInterrupt.
+        signal.signal(number, on_stop)
+    runtime = engines.check_host(runtime, git("show", f"{head}:{COMPOSE_FILE}").decode())
     print(f"Native test selectors: {tags(selected)}", flush=True)
-    verifier = Verifier(head)
-    with verifier.stack():
-        verifier.verify(selected)
-    if args.check_failure_cleanup:
-        verify_failure_cleanup(head)
+    with engines.serialized(runtime):
+        verifier = Verifier(head, runtime)
+        with verifier.stack():
+            verifier.verify(selected)
+        if args.check_failure_cleanup:
+            verify_failure_cleanup(head, runtime)
     if git("rev-parse", "HEAD").decode().strip() != head:
         raise RuntimeError("Git HEAD changed during verification")
     require_clean_source()
+    caps = "enforced" if not runtime.uncapped else "NOT enforced for " + "/".join(runtime.uncapped)
+    print(f"Verification passed for {head} with {runtime.name}; CPU/memory caps {caps}", flush=True)
 
 
 if __name__ == "__main__":

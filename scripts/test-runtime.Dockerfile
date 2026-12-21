@@ -1,4 +1,4 @@
-FROM odoo@sha256:144175ec0039d52daff1d79f7e51c9281ca3c98b96c830feb49d09764a9f5d7c
+FROM docker.io/library/odoo@sha256:144175ec0039d52daff1d79f7e51c9281ca3c98b96c830feb49d09764a9f5d7c
 USER root
 COPY scripts/chrome-package.sha256 /tmp/csa-chrome.expected
 # Chrome for Testing serves a versioned artifact rather than the moving stable .deb.
